@@ -29,7 +29,7 @@ export default function Modal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/50 p-0 backdrop-blur-[2px] sm:items-center sm:p-4"
+      className="android-modal-backdrop fixed inset-0 z-50 flex items-end justify-center bg-slate-950/50 p-0 backdrop-blur-[2px] sm:items-center sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="modal-title"
@@ -38,7 +38,7 @@ export default function Modal({
       }}
     >
       <div
-        className={`w-full ${maxWidth} max-h-[92vh] overflow-y-auto rounded-t-2xl border border-slate-200 bg-white shadow-2xl transition-all dark:border-white/10 dark:bg-[#161920] sm:rounded-2xl`}
+        className={`android-modal-sheet w-full ${maxWidth} max-h-[92vh] overflow-y-auto rounded-t-2xl border border-slate-200 bg-white shadow-2xl transition-all dark:border-white/10 dark:bg-[#161920] sm:rounded-2xl`}
       >
         <div className="sticky top-0 z-10 flex items-start justify-between gap-4 border-b border-slate-200/80 bg-white/95 px-5 py-4 backdrop-blur dark:border-white/10 dark:bg-[#161920]/95">
           <div>

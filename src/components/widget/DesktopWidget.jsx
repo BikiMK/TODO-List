@@ -138,7 +138,9 @@ export default function DesktopWidget() {
     getDesktopBridgeSnapshot,
     getDesktopBridgeServerSnapshot
   );
-  const [alwaysOnTop, setAlwaysOnTop] = useState(false);
+  const [alwaysOnTop, setAlwaysOnTop] = useState(true);
+  const [adaptiveTransparency, setAdaptiveTransparency] = useState(true);
+  const [inactiveOpacity, setInactiveOpacity] = useState(0.55);
   const [launchOnStartup, setLaunchOnStartup] = useState(false);
   const [oauthInfo, setOauthInfo] = useState({
     checked: false,
@@ -174,7 +176,15 @@ export default function DesktopWidget() {
       .getWindowState()
       .then((state) => {
         if (!active || !state) return;
-        setAlwaysOnTop(Boolean(state.alwaysOnTop));
+        if (typeof state.alwaysOnTop === "boolean") {
+          setAlwaysOnTop(state.alwaysOnTop);
+        }
+        if (typeof state.adaptiveTransparency === "boolean") {
+          setAdaptiveTransparency(state.adaptiveTransparency);
+        }
+        if (typeof state.inactiveOpacity === "number") {
+          setInactiveOpacity(state.inactiveOpacity);
+        }
         setLaunchOnStartup(Boolean(state.launchOnStartup));
       })
       .catch(() => {});
@@ -199,6 +209,12 @@ export default function DesktopWidget() {
       if (!nextState) return;
       if (typeof nextState.alwaysOnTop === "boolean") {
         setAlwaysOnTop(nextState.alwaysOnTop);
+      }
+      if (typeof nextState.adaptiveTransparency === "boolean") {
+        setAdaptiveTransparency(nextState.adaptiveTransparency);
+      }
+      if (typeof nextState.inactiveOpacity === "number") {
+        setInactiveOpacity(nextState.inactiveOpacity);
       }
       if (typeof nextState.launchOnStartup === "boolean") {
         setLaunchOnStartup(nextState.launchOnStartup);
@@ -299,6 +315,20 @@ export default function DesktopWidget() {
     const next = !alwaysOnTop;
     setAlwaysOnTop(next);
     await desktopBridge.setAlwaysOnTop(next);
+  };
+
+  const handleToggleAdaptiveTransparency = async () => {
+    if (!desktopBridge) return;
+    const next = !adaptiveTransparency;
+    setAdaptiveTransparency(next);
+    await desktopBridge.setAdaptiveTransparency(next);
+  };
+
+  const handleInactiveOpacityChange = async (nextOpacity) => {
+    const clamped = Math.min(1, Math.max(0.3, nextOpacity));
+    setInactiveOpacity(clamped);
+    if (!desktopBridge) return;
+    await desktopBridge.setInactiveOpacity(clamped);
   };
 
   const handleToggleStartup = async () => {
@@ -670,25 +700,76 @@ export default function DesktopWidget() {
                   </button>
 
                   {settingsOpen && (
-                    <div className="absolute right-0 z-30 mt-1 w-48 rounded-xl border border-white/15 bg-[#171b26] p-2 text-[11px] shadow-xl">
+                    <div className="absolute right-0 z-30 mt-1 w-56 rounded-xl border border-white/15 bg-[#171b26] p-2 text-[11px] shadow-xl">
                       <p className="truncate px-1.5 pb-1.5 text-[10px] text-slate-400">
                         {user.email || user.displayName}
                       </p>
                       {desktopBridge && (
-                        <button
-                          type="button"
-                          onClick={handleToggleStartup}
-                          className="flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-left text-slate-200 hover:bg-white/10"
-                        >
-                          <span>Start with Windows</span>
-                          <span
-                            className={`h-2 w-2 rounded-full ${
-                              launchOnStartup
-                                ? "bg-violet-400"
-                                : "bg-slate-600"
-                            }`}
-                          />
-                        </button>
+                        <>
+                          <button
+                            type="button"
+                            onClick={handleTogglePin}
+                            className="flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-left text-slate-200 hover:bg-white/10"
+                          >
+                            <span>Always on top</span>
+                            <span
+                              className={`h-2 w-2 rounded-full ${
+                                alwaysOnTop ? "bg-violet-400" : "bg-slate-600"
+                              }`}
+                            />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={handleToggleAdaptiveTransparency}
+                            className="flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-left text-slate-200 hover:bg-white/10"
+                          >
+                            <span>Adaptive transparency</span>
+                            <span
+                              className={`h-2 w-2 rounded-full ${
+                                adaptiveTransparency
+                                  ? "bg-violet-400"
+                                  : "bg-slate-600"
+                              }`}
+                            />
+                          </button>
+                          <div className="my-1 rounded-lg bg-white/[0.04] px-2 py-1.5">
+                            <div className="flex items-center justify-between text-[10px] text-slate-300">
+                              <span>Inactive opacity</span>
+                              <span className="font-semibold tabular-nums text-violet-300">
+                                {Math.round(inactiveOpacity * 100)}%
+                              </span>
+                            </div>
+                            <input
+                              type="range"
+                              min={30}
+                              max={100}
+                              step={1}
+                              disabled={!adaptiveTransparency}
+                              value={Math.round(inactiveOpacity * 100)}
+                              onChange={(e) =>
+                                handleInactiveOpacityChange(
+                                  Number(e.target.value) / 100
+                                )
+                              }
+                              aria-label="Inactive opacity"
+                              className="mt-1.5 h-1.5 w-full cursor-pointer accent-violet-500 disabled:cursor-not-allowed disabled:opacity-40"
+                            />
+                          </div>
+                          <button
+                            type="button"
+                            onClick={handleToggleStartup}
+                            className="flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-left text-slate-200 hover:bg-white/10"
+                          >
+                            <span>Start with Windows</span>
+                            <span
+                              className={`h-2 w-2 rounded-full ${
+                                launchOnStartup
+                                  ? "bg-violet-400"
+                                  : "bg-slate-600"
+                              }`}
+                            />
+                          </button>
+                        </>
                       )}
                       <button
                         type="button"

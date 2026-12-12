@@ -12,6 +12,8 @@ export default function CategoriesView({
   tasks = [],
   subjects = [],
   timezone,
+  recentlyAddedTaskId = null,
+  exitingTaskId = null,
   onAddCategory,
   onEditCategory,
   onDeleteCategory,
@@ -259,7 +261,7 @@ export default function CategoriesView({
                 </div>
                 <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-slate-100 dark:bg-white/10">
                   <div
-                    className="h-full rounded-full transition-all"
+                    className="android-progress-bar h-full rounded-full transition-all"
                     style={{
                       width: `${pct}%`,
                       backgroundColor: cat.color || "#6366f1",
@@ -311,6 +313,8 @@ export default function CategoriesView({
               category={task.categoryId ? categoryMap.get(task.categoryId) : null}
               subject={task.subjectId ? subjectMap.get(task.subjectId) : null}
               timezone={timezone}
+              isNew={task.id === recentlyAddedTaskId}
+              isExiting={task.id === exitingTaskId}
               onToggleComplete={onToggleComplete}
               onToggleSubtask={onToggleSubtask}
               onEdit={onEditTask}

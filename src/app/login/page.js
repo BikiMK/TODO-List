@@ -39,14 +39,14 @@ export default function LoginPage() {
 
   if (loading) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#f8fafc] dark:bg-[#0f1115]">
+      <div className="android-app-shell flex min-h-screen items-center justify-center bg-[#f8fafc] dark:bg-[#0f1115]">
         <div className="h-8 w-8 animate-spin rounded-full border-2 border-indigo-600 border-t-transparent" />
       </div>
     );
   }
 
   return (
-    <div className="relative flex min-h-screen flex-col justify-between bg-[#f8fafc] px-4 py-8 dark:bg-[#0f1115] sm:px-6">
+    <div className="android-app-shell relative flex min-h-screen flex-col justify-between bg-[#f8fafc] px-4 py-8 dark:bg-[#0f1115] sm:px-6">
       {/* Top Bar */}
       <header className="mx-auto flex w-full max-w-5xl items-center justify-between">
         <div className="flex items-center gap-2.5">

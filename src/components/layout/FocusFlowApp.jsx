@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AlertCircle, RefreshCw, WifiOff, X } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
@@ -19,6 +19,7 @@ import TaskModal from "@/components/tasks/TaskModal";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import InstallPromptBanner from "@/components/ui/InstallPromptBanner";
 import { classifyTaskSchedule, getDateKeyInTimezone } from "@/utils/date";
+import { isAndroidDevice } from "@/utils/platform";
 
 const SECTION_META = {
   dashboard: { title: "Dashboard" },
@@ -133,6 +134,17 @@ export default function FocusFlowApp() {
   const [confirmTarget, setConfirmTarget] = useState(null);
   const [deleting, setDeleting] = useState(false);
   const [actionError, setActionError] = useState("");
+  const [recentlyAddedTaskId, setRecentlyAddedTaskId] = useState(null);
+  const [exitingTaskId, setExitingTaskId] = useState(null);
+  const newTaskTimerRef = useRef(null);
+
+  useEffect(() => {
+    return () => {
+      if (newTaskTimerRef.current) {
+        clearTimeout(newTaskTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (!authLoading && !user) {
@@ -324,7 +336,14 @@ export default function FocusFlowApp() {
     if (editingTask) {
       await tasksHook.editTask(editingTask.id, data);
     } else {
-      await tasksHook.addTask(data);
+      const created = await tasksHook.addTask(data);
+      if (created?.id && isAndroidDevice()) {
+        setRecentlyAddedTaskId(created.id);
+        if (newTaskTimerRef.current) clearTimeout(newTaskTimerRef.current);
+        newTaskTimerRef.current = setTimeout(() => {
+          setRecentlyAddedTaskId(null);
+        }, 360);
+      }
     }
   };
 
@@ -334,7 +353,21 @@ export default function FocusFlowApp() {
     setActionError("");
     try {
       if (confirmTarget.type === "task") {
-        await tasksHook.removeTask(confirmTarget.item.id);
+        const targetId = confirmTarget.item.id;
+        const shouldAnimateExit =
+          isAndroidDevice() &&
+          typeof window !== "undefined" &&
+          !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        if (shouldAnimateExit) {
+          setConfirmTarget(null);
+          setDeleting(false);
+          setExitingTaskId(targetId);
+          await new Promise((resolve) => setTimeout(resolve, 160));
+          await tasksHook.removeTask(targetId);
+          setExitingTaskId(null);
+          return;
+        }
+        await tasksHook.removeTask(targetId);
       } else if (confirmTarget.type === "category") {
         await categoriesHook.removeCategory(confirmTarget.item.id);
       } else if (confirmTarget.type === "subject") {
@@ -350,12 +383,13 @@ export default function FocusFlowApp() {
       setActionError(err?.message || "Failed to delete item.");
     } finally {
       setDeleting(false);
+      setExitingTaskId(null);
     }
   };
 
   if (authLoading || !user) {
     return (
-      <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-[#f8fafc] dark:bg-[#0f1115]">
+      <div className="android-app-shell flex min-h-screen flex-col items-center justify-center gap-3 bg-[#f8fafc] dark:bg-[#0f1115]">
         <div className="h-8 w-8 animate-spin rounded-full border-2 border-indigo-600 border-t-transparent" />
         <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
           Loading FocusFlow...
@@ -367,7 +401,7 @@ export default function FocusFlowApp() {
   const currentMeta = SECTION_META[activeSection] || SECTION_META.today;
 
   return (
-    <div className="flex min-h-screen bg-[#f8fafc] text-slate-900 dark:bg-[#0f1115] dark:text-slate-100">
+    <div className="android-app-shell flex min-h-screen bg-[#f8fafc] text-slate-900 dark:bg-[#0f1115] dark:text-slate-100">
       <Sidebar
         activeSection={activeSection}
         onSelectSection={setActiveSection}
@@ -445,6 +479,7 @@ export default function FocusFlowApp() {
             </div>
           )}
 
+          <div key={activeSection} className="android-nav-transition">
           {activeSection === "dashboard" ? (
             tasksHook.loading && tasksHook.tasks.length === 0 ? (
               <SectionLoadingSkeleton />
@@ -468,6 +503,8 @@ export default function FocusFlowApp() {
                 subjects={subjectsHook.subjects}
                 studyGoals={studyGoalsHook.studyGoals}
                 timezone={timezone}
+                recentlyAddedTaskId={recentlyAddedTaskId}
+                exitingTaskId={exitingTaskId}
                 onToggleComplete={tasksHook.toggleComplete}
                 onToggleSubtask={tasksHook.toggleSubtask}
                 onEditTask={openEditTaskModal}
@@ -508,6 +545,8 @@ export default function FocusFlowApp() {
                 selectedSubjectFilter={selectedSubjectFilter}
                 onSelectSubjectFilter={setSelectedSubjectFilter}
                 timezone={timezone}
+                recentlyAddedTaskId={recentlyAddedTaskId}
+                exitingTaskId={exitingTaskId}
                 onAddSubject={subjectsHook.addSubject}
                 onEditSubject={subjectsHook.editSubject}
                 onDeleteSubject={(subject) =>
@@ -547,6 +586,8 @@ export default function FocusFlowApp() {
                 tasks={tasksHook.tasks}
                 subjects={subjectsHook.subjects}
                 timezone={timezone}
+                recentlyAddedTaskId={recentlyAddedTaskId}
+                exitingTaskId={exitingTaskId}
                 onAddCategory={categoriesHook.addCategory}
                 onEditCategory={categoriesHook.editCategory}
                 onDeleteCategory={(cat) =>
@@ -585,6 +626,8 @@ export default function FocusFlowApp() {
               searchQuery={searchQuery}
               onSearchChange={setSearchQuery}
               timezone={timezone}
+              recentlyAddedTaskId={recentlyAddedTaskId}
+              exitingTaskId={exitingTaskId}
               onToggleComplete={tasksHook.toggleComplete}
               onToggleSubtask={tasksHook.toggleSubtask}
               onEditTask={openEditTaskModal}
@@ -594,6 +637,7 @@ export default function FocusFlowApp() {
               onOpenNewTask={() => openNewTaskModal()}
             />
           )}
+          </div>
         </main>
       </div>
 

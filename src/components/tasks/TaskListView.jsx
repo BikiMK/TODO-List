@@ -25,6 +25,8 @@ export default function TaskListView({
   searchQuery = "",
   onSearchChange,
   timezone = DEFAULT_TIMEZONE,
+  recentlyAddedTaskId = null,
+  exitingTaskId = null,
   onToggleComplete,
   onToggleSubtask,
   onEditTask,
@@ -295,6 +297,8 @@ export default function TaskListView({
               category={task.categoryId ? categoryMap.get(task.categoryId) : null}
               subject={task.subjectId ? subjectMap.get(task.subjectId) : null}
               timezone={timezone}
+              isNew={task.id === recentlyAddedTaskId}
+              isExiting={task.id === exitingTaskId}
               onToggleComplete={onToggleComplete}
               onToggleSubtask={onToggleSubtask}
               onEdit={onEditTask}

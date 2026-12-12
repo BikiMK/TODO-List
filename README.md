@@ -158,7 +158,7 @@ Static output is generated in `out/`.
 
 ## Windows Desktop Task Widget (Electron)
 
-FocusFlow includes a lightweight Windows desktop widget (`320×400` default, resizable down to `260px` wide) at the `/widget` route with always-on-top pinning, system tray minimize/restore, startup launch option, window position/size persistence, and real-time Cloud Firestore synchronization.
+FocusFlow includes a lightweight Windows desktop widget (`320×400` default, resizable down to `260px` wide) at the `/widget` route with always-on-top pinning (enabled by default), adaptive native window transparency (100% focused/hovered, 55% unfocused by default, configurable 30%–100%), system tray minimize/restore, startup launch option, window position/size persistence, and real-time Cloud Firestore synchronization.
 
 ### Desktop Development
 
@@ -174,7 +174,7 @@ This starts (or reuses) the Next.js dev server and opens the Electron widget win
 npm run desktop:build
 ```
 
-- Builds the static Next.js export (`out/`), generates Windows `.ico` / tray icons in `electron/assets/`, and packages an NSIS Windows installer inside **`dist-electron/`** (e.g., `dist-electron/FocusFlow Widget Setup 1.0.0.exe`).
+- Builds the static Next.js export (`out/`), generates Windows `.ico` / tray icons in `electron/assets/`, and packages an NSIS Windows installer inside **`dist-electron/`** (e.g., `dist-electron/FocusFlow Widget Setup 1.0.2.exe`).
 - The packaged application runs an embedded loopback static server for `out/` and works independently of `npm run dev`.
 
 ### Desktop Google OAuth Setup (Manual Step)

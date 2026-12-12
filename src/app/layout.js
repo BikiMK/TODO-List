@@ -2,6 +2,7 @@ import "./globals.css";
 import { AuthProvider } from "@/context/AuthContext";
 import { ThemeProvider } from "@/context/ThemeContext";
 import ServiceWorkerRegistrar from "@/components/ui/ServiceWorkerRegistrar";
+import AndroidSplashOverlay from "@/components/ui/AndroidSplashOverlay";
 
 export const metadata = {
   title: "FocusFlow — To-Do List & Study Planner",
@@ -38,6 +39,7 @@ export default function RootLayout({ children }) {
       <body className="min-h-screen bg-[#f8fafc] font-sans text-slate-900 antialiased dark:bg-[#0f1115] dark:text-slate-100">
         <ThemeProvider>
           <AuthProvider>
+            <AndroidSplashOverlay />
             {children}
             <ServiceWorkerRegistrar />
           </AuthProvider>

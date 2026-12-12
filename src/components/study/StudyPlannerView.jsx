@@ -25,6 +25,8 @@ export default function StudyPlannerView({
   selectedSubjectFilter = "all",
   onSelectSubjectFilter,
   timezone = DEFAULT_TIMEZONE,
+  recentlyAddedTaskId = null,
+  exitingTaskId = null,
   onAddSubject,
   onEditSubject,
   onDeleteSubject,
@@ -221,7 +223,7 @@ export default function StudyPlannerView({
           </div>
           <div className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-slate-100 dark:bg-white/10">
             <div
-              className="h-full rounded-full bg-indigo-600 transition-all"
+              className="android-progress-bar h-full rounded-full bg-indigo-600 transition-all"
               style={{ width: `${goalProgress.overallPercentage}%` }}
             />
           </div>
@@ -533,7 +535,7 @@ export default function StudyPlannerView({
                   </div>
                   <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-slate-200 dark:bg-white/10">
                     <div
-                      className="h-full rounded-full transition-all"
+                      className="android-progress-bar h-full rounded-full transition-all"
                       style={{
                         width: `${pct}%`,
                         backgroundColor: sub.color || "#3b82f6",
@@ -612,6 +614,8 @@ export default function StudyPlannerView({
                 category={task.categoryId ? categoryMap.get(task.categoryId) : null}
                 subject={task.subjectId ? subjectMap.get(task.subjectId) : null}
                 timezone={timezone}
+                isNew={task.id === recentlyAddedTaskId}
+                isExiting={task.id === exitingTaskId}
                 onToggleComplete={onToggleComplete}
                 onToggleSubtask={onToggleSubtask}
                 onEdit={onEditTask}

@@ -7,6 +7,10 @@ contextBridge.exposeInMainWorld("focusflowDesktop", {
   getWindowState: () => ipcRenderer.invoke("focusflow:get-window-state"),
   setAlwaysOnTop: (enabled) =>
     ipcRenderer.invoke("focusflow:set-always-on-top", Boolean(enabled)),
+  setAdaptiveTransparency: (enabled) =>
+    ipcRenderer.invoke("focusflow:set-adaptive-transparency", Boolean(enabled)),
+  setInactiveOpacity: (opacity) =>
+    ipcRenderer.invoke("focusflow:set-inactive-opacity", Number(opacity)),
   setLaunchOnStartup: (enabled) =>
     ipcRenderer.invoke("focusflow:set-launch-on-startup", Boolean(enabled)),
   minimizeWindow: () => ipcRenderer.invoke("focusflow:minimize"),

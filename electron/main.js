@@ -18,11 +18,25 @@ const DEFAULT_WIDTH = 320;
 const DEFAULT_HEIGHT = 400;
 const MIN_WIDTH = 260;
 const MIN_HEIGHT = 320;
-const STATIC_SERVER_PORT = 45890;
+const WINDOW_STATE_VERSION = 2;
+const DEFAULT_INACTIVE_OPACITY = 0.55;
+const MIN_INACTIVE_OPACITY = 0.3;
+const MAX_INACTIVE_OPACITY = 1.0;
+const OPACITY_POLL_INTERVAL_MS = 120;
+const STATIC_SERVER_PORT = Number(process.env.FOCUSFLOW_STATIC_PORT) || 45890;
 const OAUTH_LOOPBACK_PORT = 45892;
 const OAUTH_REDIRECT_URI = `http://localhost:${OAUTH_LOOPBACK_PORT}/oauth/callback`;
 const DEV_WIDGET_URL =
   process.env.FOCUSFLOW_WIDGET_URL || "http://localhost:3000/widget/";
+const ENABLE_OPACITY_DIAGNOSTICS =
+  !app.isPackaged && process.env.FOCUSFLOW_OPACITY_DEBUG === "1";
+const OPACITY_LOG_FILE = !app.isPackaged
+  ? process.env.FOCUSFLOW_OPACITY_LOG_FILE || ""
+  : "";
+
+if (!app.isPackaged && process.env.FOCUSFLOW_TEST_USER_DATA_DIR) {
+  app.setPath("userData", process.env.FOCUSFLOW_TEST_USER_DATA_DIR);
+}
 
 const MIME_TYPES = {
   ".html": "text/html; charset=utf-8",
@@ -46,6 +60,12 @@ let activeOAuthServer = null;
 let isQuitting = false;
 let currentOrigin = null;
 
+// Centralized native opacity controller state
+let adaptiveTransparencyEnabled = true;
+let inactiveOpacityValue = DEFAULT_INACTIVE_OPACITY;
+let opacityPollTimer = null;
+let lastDiagnosticKey = "";
+
 function isSafeHttpUrl(rawUrl) {
   try {
     const parsed = new URL(rawUrl);
@@ -63,18 +83,43 @@ function getOAuthStorePath() {
   return path.join(app.getPath("userData"), "oauth-config.enc");
 }
 
+function clampInactiveOpacity(value) {
+  const num = Number(value);
+  if (!Number.isFinite(num)) return DEFAULT_INACTIVE_OPACITY;
+  return Math.min(
+    MAX_INACTIVE_OPACITY,
+    Math.max(MIN_INACTIVE_OPACITY, Math.round(num * 100) / 100)
+  );
+}
+
 function readWindowState() {
   const defaults = {
+    stateVersion: WINDOW_STATE_VERSION,
     width: DEFAULT_WIDTH,
     height: DEFAULT_HEIGHT,
-    alwaysOnTop: false,
+    alwaysOnTop: true,
+    adaptiveTransparency: true,
+    inactiveOpacity: DEFAULT_INACTIVE_OPACITY,
   };
   try {
     const raw = fs.readFileSync(getWindowStatePath(), "utf8");
     const parsed = JSON.parse(raw);
     const width = Math.max(MIN_WIDTH, Number(parsed.width) || DEFAULT_WIDTH);
     const height = Math.max(MIN_HEIGHT, Number(parsed.height) || DEFAULT_HEIGHT);
-    const alwaysOnTop = Boolean(parsed.alwaysOnTop);
+    const isUpgradedSchema = parsed.stateVersion === WINDOW_STATE_VERSION;
+    const alwaysOnTop = isUpgradedSchema
+      ? typeof parsed.alwaysOnTop === "boolean"
+        ? parsed.alwaysOnTop
+        : true
+      : true;
+    const adaptiveTransparency =
+      typeof parsed.adaptiveTransparency === "boolean"
+        ? parsed.adaptiveTransparency
+        : true;
+    const inactiveOpacity =
+      typeof parsed.inactiveOpacity === "number"
+        ? clampInactiveOpacity(parsed.inactiveOpacity)
+        : DEFAULT_INACTIVE_OPACITY;
 
     let x = typeof parsed.x === "number" ? parsed.x : undefined;
     let y = typeof parsed.y === "number" ? parsed.y : undefined;
@@ -95,7 +140,16 @@ function readWindowState() {
       }
     }
 
-    return { width, height, x, y, alwaysOnTop };
+    return {
+      stateVersion: WINDOW_STATE_VERSION,
+      width,
+      height,
+      x,
+      y,
+      alwaysOnTop,
+      adaptiveTransparency,
+      inactiveOpacity,
+    };
   } catch {
     return defaults;
   }
@@ -104,14 +158,25 @@ function readWindowState() {
 function writeWindowState(state) {
   try {
     fs.mkdirSync(app.getPath("userData"), { recursive: true });
-    fs.writeFileSync(getWindowStatePath(), JSON.stringify(state), "utf8");
+    fs.writeFileSync(
+      getWindowStatePath(),
+      JSON.stringify({ ...state, stateVersion: WINDOW_STATE_VERSION }),
+      "utf8"
+    );
   } catch {
     // Non-fatal persistence error
   }
 }
 
 function saveCurrentWindowBounds() {
-  if (!mainWindow || mainWindow.isDestroyed()) return;
+  if (
+    !mainWindow ||
+    mainWindow.isDestroyed() ||
+    mainWindow.isMinimized() ||
+    !mainWindow.isVisible()
+  ) {
+    return;
+  }
   const bounds = mainWindow.getBounds();
   const prev = readWindowState();
   writeWindowState({
@@ -121,6 +186,8 @@ function saveCurrentWindowBounds() {
     width: bounds.width,
     height: bounds.height,
     alwaysOnTop: mainWindow.isAlwaysOnTop(),
+    adaptiveTransparency: adaptiveTransparencyEnabled,
+    inactiveOpacity: inactiveOpacityValue,
   });
 }
 
@@ -281,18 +348,137 @@ function getFullWebAppUrl() {
   return "https://focusflow-90973.web.app";
 }
 
+function isCursorInsideBounds(cursor, bounds) {
+  return (
+    cursor.x >= bounds.x &&
+    cursor.x < bounds.x + bounds.width &&
+    cursor.y >= bounds.y &&
+    cursor.y < bounds.y + bounds.height
+  );
+}
+
+function logOpacityDiagnostic(reason, snapshot) {
+  if (!ENABLE_OPACITY_DIAGNOSTICS) return;
+  const stateKey = [
+    snapshot.visible,
+    snapshot.minimized,
+    snapshot.focused,
+    snapshot.cursorInside,
+    snapshot.adaptiveTransparency,
+    snapshot.inactiveOpacity,
+    snapshot.currentOpacity,
+    snapshot.targetOpacity,
+  ].join("|");
+  if (stateKey === lastDiagnosticKey) return;
+  lastDiagnosticKey = stateKey;
+  const line = `[opacity-diag] ${JSON.stringify({
+    ts: new Date().toISOString(),
+    reason,
+    ...snapshot,
+  })}`;
+  console.log(line);
+  if (OPACITY_LOG_FILE) {
+    try {
+      fs.appendFileSync(OPACITY_LOG_FILE, `${line}\n`, "utf8");
+    } catch {
+      // Ignore test log file write errors
+    }
+  }
+}
+
+function stopOpacityPolling() {
+  if (opacityPollTimer) {
+    clearInterval(opacityPollTimer);
+    opacityPollTimer = null;
+  }
+}
+
+function startOpacityPolling() {
+  if (opacityPollTimer) return;
+  if (
+    !mainWindow ||
+    mainWindow.isDestroyed() ||
+    !mainWindow.isVisible() ||
+    mainWindow.isMinimized()
+  ) {
+    return;
+  }
+  opacityPollTimer = setInterval(() => {
+    reconcileWindowOpacity("poll");
+  }, OPACITY_POLL_INTERVAL_MS);
+}
+
+function reconcileWindowOpacity(reason = "reconcile") {
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    stopOpacityPolling();
+    return;
+  }
+
+  const visible = mainWindow.isVisible();
+  const minimized = mainWindow.isMinimized();
+  if (!visible || minimized) {
+    stopOpacityPolling();
+    const nativeOpacity = Number(mainWindow.getOpacity().toFixed(2));
+    logOpacityDiagnostic(reason, {
+      visible,
+      minimized,
+      focused: false,
+      cursor: null,
+      bounds: null,
+      cursorInside: false,
+      adaptiveTransparency: adaptiveTransparencyEnabled,
+      inactiveOpacity: inactiveOpacityValue,
+      currentOpacity: nativeOpacity,
+      targetOpacity: nativeOpacity,
+    });
+    return;
+  }
+
+  const focused = mainWindow.isFocused();
+  const cursor = screen.getCursorScreenPoint();
+  const bounds = mainWindow.getBounds();
+  const cursorInside = isCursorInsideBounds(cursor, bounds);
+
+  let targetOpacity = MAX_INACTIVE_OPACITY;
+  if (adaptiveTransparencyEnabled && !focused && !cursorInside) {
+    targetOpacity = inactiveOpacityValue;
+  }
+  targetOpacity = Number(targetOpacity.toFixed(2));
+
+  const currentNativeOpacity = mainWindow.getOpacity();
+  if (Math.abs(currentNativeOpacity - targetOpacity) >= 0.01) {
+    mainWindow.setOpacity(targetOpacity);
+  }
+
+  const updatedOpacity = Number(mainWindow.getOpacity().toFixed(2));
+  logOpacityDiagnostic(reason, {
+    visible,
+    minimized,
+    focused,
+    cursor,
+    bounds,
+    cursorInside,
+    adaptiveTransparency: adaptiveTransparencyEnabled,
+    inactiveOpacity: inactiveOpacityValue,
+    currentOpacity: updatedOpacity,
+    targetOpacity,
+  });
+}
+
 function emitWindowState() {
   if (!mainWindow || mainWindow.isDestroyed()) return;
   const loginSettings = app.getLoginItemSettings();
   mainWindow.webContents.send("focusflow:window-state-changed", {
     alwaysOnTop: mainWindow.isAlwaysOnTop(),
+    adaptiveTransparency: adaptiveTransparencyEnabled,
+    inactiveOpacity: inactiveOpacityValue,
     launchOnStartup: Boolean(loginSettings.openAtLogin),
   });
 }
 
 function updateTrayMenu() {
   if (!tray) return;
-  const alwaysOnTop = mainWindow ? mainWindow.isAlwaysOnTop() : false;
+  const alwaysOnTop = mainWindow ? mainWindow.isAlwaysOnTop() : true;
   const openAtLogin = Boolean(app.getLoginItemSettings().openAtLogin);
 
   const menu = Menu.buildFromTemplate([
@@ -306,6 +492,14 @@ function updateTrayMenu() {
       checked: alwaysOnTop,
       click: (item) => {
         setAlwaysOnTopState(item.checked);
+      },
+    },
+    {
+      label: "Adaptive Transparency",
+      type: "checkbox",
+      checked: adaptiveTransparencyEnabled,
+      click: (item) => {
+        setAdaptiveTransparencyState(item.checked);
       },
     },
     {
@@ -347,6 +541,25 @@ function setAlwaysOnTopState(enabled) {
   return next;
 }
 
+function setAdaptiveTransparencyState(enabled) {
+  adaptiveTransparencyEnabled = Boolean(enabled);
+  const prev = readWindowState();
+  writeWindowState({ ...prev, adaptiveTransparency: adaptiveTransparencyEnabled });
+  reconcileWindowOpacity("setting-adaptive");
+  updateTrayMenu();
+  emitWindowState();
+  return adaptiveTransparencyEnabled;
+}
+
+function setInactiveOpacityState(opacity) {
+  inactiveOpacityValue = clampInactiveOpacity(opacity);
+  const prev = readWindowState();
+  writeWindowState({ ...prev, inactiveOpacity: inactiveOpacityValue });
+  reconcileWindowOpacity("setting-opacity");
+  emitWindowState();
+  return inactiveOpacityValue;
+}
+
 function setLaunchOnStartupState(enabled) {
   const next = Boolean(enabled);
   app.setLoginItemSettings({
@@ -365,6 +578,8 @@ function showAndFocusWindow() {
   }
   mainWindow.show();
   mainWindow.focus();
+  reconcileWindowOpacity("show-and-focus");
+  startOpacityPolling();
 }
 
 function decodeJwtPayload(token) {
@@ -593,6 +808,8 @@ async function createWidgetWindow() {
   currentOrigin = new URL(startUrl).origin;
 
   const savedState = readWindowState();
+  adaptiveTransparencyEnabled = savedState.adaptiveTransparency;
+  inactiveOpacityValue = savedState.inactiveOpacity;
   const iconPath = path.join(__dirname, "assets", "icon.ico");
 
   mainWindow = new BrowserWindow({
@@ -614,12 +831,15 @@ async function createWidgetWindow() {
       nodeIntegration: false,
       sandbox: true,
       webSecurity: true,
+      backgroundThrottling: false,
     },
   });
 
   if (savedState.alwaysOnTop) {
     mainWindow.setAlwaysOnTop(true, "floating");
   }
+  reconcileWindowOpacity("init");
+  startOpacityPolling();
 
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     if (isSafeHttpUrl(url)) {
@@ -643,8 +863,42 @@ async function createWidgetWindow() {
     saveTimer = setTimeout(saveCurrentWindowBounds, 250);
   };
 
-  mainWindow.on("resize", scheduleBoundsSave);
-  mainWindow.on("move", scheduleBoundsSave);
+  mainWindow.on("resize", () => {
+    scheduleBoundsSave();
+    reconcileWindowOpacity("resize");
+  });
+  mainWindow.on("move", () => {
+    scheduleBoundsSave();
+    reconcileWindowOpacity("move");
+  });
+
+  mainWindow.on("focus", () => {
+    reconcileWindowOpacity("focus");
+  });
+
+  mainWindow.on("blur", () => {
+    reconcileWindowOpacity("blur");
+  });
+
+  mainWindow.on("minimize", () => {
+    stopOpacityPolling();
+    reconcileWindowOpacity("minimize");
+  });
+
+  mainWindow.on("hide", () => {
+    stopOpacityPolling();
+    reconcileWindowOpacity("hide");
+  });
+
+  mainWindow.on("restore", () => {
+    reconcileWindowOpacity("restore");
+    startOpacityPolling();
+  });
+
+  mainWindow.on("show", () => {
+    reconcileWindowOpacity("show");
+    startOpacityPolling();
+  });
 
   mainWindow.on("close", (event) => {
     saveCurrentWindowBounds();
@@ -654,20 +908,37 @@ async function createWidgetWindow() {
     }
   });
 
+  mainWindow.on("closed", () => {
+    stopOpacityPolling();
+    if (saveTimer) clearTimeout(saveTimer);
+  });
+
   await mainWindow.loadURL(startUrl);
+  reconcileWindowOpacity("loaded");
+  startOpacityPolling();
 }
 
 function registerIpcHandlers() {
   ipcMain.handle("focusflow:get-window-state", () => {
     const loginSettings = app.getLoginItemSettings();
     return {
-      alwaysOnTop: mainWindow ? mainWindow.isAlwaysOnTop() : false,
+      alwaysOnTop: mainWindow ? mainWindow.isAlwaysOnTop() : true,
+      adaptiveTransparency: adaptiveTransparencyEnabled,
+      inactiveOpacity: inactiveOpacityValue,
       launchOnStartup: Boolean(loginSettings.openAtLogin),
     };
   });
 
   ipcMain.handle("focusflow:set-always-on-top", (_event, enabled) =>
     setAlwaysOnTopState(enabled)
+  );
+
+  ipcMain.handle("focusflow:set-adaptive-transparency", (_event, enabled) =>
+    setAdaptiveTransparencyState(enabled)
+  );
+
+  ipcMain.handle("focusflow:set-inactive-opacity", (_event, opacity) =>
+    setInactiveOpacityState(opacity)
   );
 
   ipcMain.handle("focusflow:set-launch-on-startup", (_event, enabled) =>
@@ -765,6 +1036,7 @@ if (!gotSingleInstanceLock) {
 
   app.on("before-quit", () => {
     isQuitting = true;
+    stopOpacityPolling();
     saveCurrentWindowBounds();
     if (activeOAuthServer) {
       try {

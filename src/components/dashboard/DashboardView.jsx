@@ -33,6 +33,8 @@ export default function DashboardView({
   subjects = [],
   studyGoals = [],
   timezone = DEFAULT_TIMEZONE,
+  recentlyAddedTaskId = null,
+  exitingTaskId = null,
   onToggleComplete,
   onToggleSubtask,
   onEditTask,
@@ -174,7 +176,7 @@ export default function DashboardView({
           </div>
           <div className="mt-3 h-2 overflow-hidden rounded-full bg-slate-100 dark:bg-white/10">
             <div
-              className="h-full rounded-full bg-indigo-600 transition-all"
+              className="android-progress-bar h-full rounded-full bg-indigo-600 transition-all"
               style={{ width: `${stats.todayProgress}%` }}
             />
           </div>
@@ -195,7 +197,7 @@ export default function DashboardView({
           </div>
           <div className="mt-3 h-2 overflow-hidden rounded-full bg-slate-100 dark:bg-white/10">
             <div
-              className="h-full rounded-full bg-violet-600 transition-all"
+              className="android-progress-bar h-full rounded-full bg-violet-600 transition-all"
               style={{ width: `${stats.dailyGoalPercentage}%` }}
             />
           </div>
@@ -216,7 +218,7 @@ export default function DashboardView({
           </div>
           <div className="mt-3 h-2 overflow-hidden rounded-full bg-slate-100 dark:bg-white/10">
             <div
-              className="h-full rounded-full bg-emerald-500 transition-all"
+              className="android-progress-bar h-full rounded-full bg-emerald-500 transition-all"
               style={{ width: `${stats.completionRate}%` }}
             />
           </div>
@@ -368,7 +370,7 @@ export default function DashboardView({
                   </div>
                   <div className="h-2 overflow-hidden rounded-full bg-slate-100 dark:bg-white/10">
                     <div
-                      className="h-full rounded-full transition-all"
+                      className="android-progress-bar h-full rounded-full transition-all"
                       style={{
                         width: `${sub.percentage}%`,
                         backgroundColor: sub.color,
@@ -429,6 +431,8 @@ export default function DashboardView({
                   }
                   subject={task.subjectId ? subjectMap.get(task.subjectId) : null}
                   timezone={timezone}
+                  isNew={task.id === recentlyAddedTaskId}
+                  isExiting={task.id === exitingTaskId}
                   onToggleComplete={onToggleComplete}
                   onToggleSubtask={onToggleSubtask}
                   onEdit={onEditTask}

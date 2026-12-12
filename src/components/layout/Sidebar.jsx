@@ -215,21 +215,30 @@ export default function Sidebar({
       </aside>
 
       {/* Mobile slide-over drawer */}
-      {mobileOpen && (
+      <div
+        className={`fixed inset-0 z-50 flex md:hidden ${
+          mobileOpen
+            ? "pointer-events-auto visible transition-[visibility] duration-0 delay-0"
+            : "pointer-events-none invisible transition-[visibility] duration-0 delay-200"
+        }`}
+        role="dialog"
+        aria-modal={mobileOpen ? "true" : undefined}
+        aria-hidden={!mobileOpen}
+      >
         <div
-          className="fixed inset-0 z-50 flex md:hidden"
-          role="dialog"
-          aria-modal="true"
+          className={`android-drawer-backdrop fixed inset-0 bg-slate-950/50 backdrop-blur-[1px] ${
+            mobileOpen ? "opacity-100" : "opacity-0"
+          }`}
+          onClick={onCloseMobile}
+        />
+        <div
+          className={`android-drawer-panel relative z-10 w-72 max-w-[82vw] border-r border-slate-200 shadow-2xl dark:border-white/10 ${
+            mobileOpen ? "translate-x-0" : "-translate-x-full"
+          }`}
         >
-          <div
-            className="fixed inset-0 bg-slate-950/50 backdrop-blur-[1px]"
-            onClick={onCloseMobile}
-          />
-          <div className="relative z-10 w-72 max-w-[82vw] border-r border-slate-200 shadow-2xl dark:border-white/10">
-            {sidebarContent(true)}
-          </div>
+          {sidebarContent(true)}
         </div>
-      )}
+      </div>
     </>
   );
 }

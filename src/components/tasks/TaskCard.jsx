@@ -27,6 +27,8 @@ export default function TaskCard({
   category,
   subject,
   timezone = DEFAULT_TIMEZONE,
+  isNew = false,
+  isExiting = false,
   onToggleComplete,
   onToggleSubtask,
   onEdit,
@@ -41,6 +43,8 @@ export default function TaskCard({
   return (
     <article
       className={`group rounded-2xl border bg-white p-3.5 transition dark:bg-[#161920] sm:p-4 ${
+        isExiting ? "android-task-exit" : isNew ? "android-task-enter" : ""
+      } ${
         task.completed
           ? "border-slate-200/70 opacity-75 dark:border-white/[0.06]"
           : isOverdue
@@ -67,7 +71,9 @@ export default function TaskCard({
                 : "border-slate-300 bg-white group-hover:border-indigo-500 dark:border-slate-600 dark:bg-transparent"
             }`}
           >
-            {task.completed && <Check className="h-3.5 w-3.5 stroke-[2.5]" />}
+            {task.completed && (
+              <Check className="android-checkbox-pop h-3.5 w-3.5 stroke-[2.5]" />
+            )}
           </span>
         </button>
 
@@ -75,7 +81,7 @@ export default function TaskCard({
         <div className="min-w-0 flex-1">
           <div className="flex items-start justify-between gap-2">
             <h3
-              className={`text-sm font-medium leading-snug break-words ${
+              className={`android-task-title text-sm font-medium leading-snug break-words ${
                 task.completed
                   ? "text-slate-400 line-through dark:text-slate-500"
                   : "text-slate-900 dark:text-slate-100"
@@ -200,7 +206,7 @@ export default function TaskCard({
                 <div className="flex items-center gap-2">
                   <div className="h-1.5 w-20 overflow-hidden rounded-full bg-slate-200 dark:bg-white/10">
                     <div
-                      className="h-full rounded-full bg-indigo-600 transition-all dark:bg-indigo-400"
+                      className="android-progress-bar h-full rounded-full bg-indigo-600 transition-all dark:bg-indigo-400"
                       style={{ width: `${subProgress.percentage}%` }}
                     />
                   </div>
