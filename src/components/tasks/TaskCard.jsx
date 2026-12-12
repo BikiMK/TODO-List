@@ -8,6 +8,7 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
+  Clock,
   Flag,
   Folder,
   Pencil,
@@ -163,6 +164,17 @@ export default function TaskCard({
                   style={{ color: subject.color || "#3b82f6" }}
                 />
                 <span>{subject.name}</span>
+              </span>
+            )}
+
+            {/* Pending local write indicator */}
+            {task._hasPendingWrites && (
+              <span
+                title="Saved locally; waiting for Cloud Firestore confirmation."
+                className="inline-flex items-center gap-1 rounded-md border border-amber-500/25 bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:border-amber-500/30 dark:bg-amber-500/15 dark:text-amber-300"
+              >
+                <Clock className="h-3 w-3" />
+                <span>Pending sync</span>
               </span>
             )}
           </div>

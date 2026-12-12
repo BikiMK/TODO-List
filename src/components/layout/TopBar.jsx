@@ -28,6 +28,8 @@ export default function TopBar({
   isOnline,
   hasPendingWrites,
   fromCache,
+  syncState,
+  syncDetail,
   timezone,
   onChangeTimezone,
 }) {
@@ -94,6 +96,8 @@ export default function TopBar({
       {/* Right: sync status, theme, add task, profile menu */}
       <div className="flex items-center gap-1.5 sm:gap-2.5">
         <SyncIndicator
+          syncState={syncState}
+          syncDetail={syncDetail}
           isOnline={isOnline}
           hasPendingWrites={hasPendingWrites}
           fromCache={fromCache}

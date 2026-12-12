@@ -1,7 +1,10 @@
 "use client";
 
 import { useCallback } from "react";
-import { useFirestoreCollection } from "./useFirestoreCollection";
+import {
+  formatFirestoreError,
+  useFirestoreCollection,
+} from "./useFirestoreCollection";
 import {
   createTask,
   deleteTask,
@@ -11,9 +14,27 @@ import {
 } from "@/services/firestoreService";
 import { validateTaskInput } from "@/utils/validation";
 
-export function useTasks(userId) {
-  const { items: tasks, loading, error, hasPendingWrites, fromCache } =
-    useFirestoreCollection(userId, "tasks", "createdAt", "desc");
+export function useTasks(userId, onPendingWriteError) {
+  const {
+    items: tasks,
+    loading,
+    hasSnapshot,
+    hasServerSnapshot,
+    error,
+    timedOut,
+    hasPendingWrites,
+    fromCache,
+    retry,
+  } = useFirestoreCollection(userId, "tasks", "createdAt", "desc");
+
+  const handlePendingError = useCallback(
+    (err) => {
+      if (onPendingWriteError) {
+        onPendingWriteError(formatFirestoreError(err, "tasks"));
+      }
+    },
+    [onPendingWriteError]
+  );
 
   const addTask = useCallback(
     async (input) => {
@@ -22,9 +43,11 @@ export function useTasks(userId) {
       if (!result.valid) {
         throw new Error(result.error);
       }
-      return createTask(userId, result.data);
+      return createTask(userId, result.data, {
+        onPendingError: handlePendingError,
+      });
     },
-    [userId]
+    [userId, handlePendingError]
   );
 
   const editTask = useCallback(
@@ -34,17 +57,21 @@ export function useTasks(userId) {
       if (!result.valid) {
         throw new Error(result.error);
       }
-      return updateTask(userId, taskId, result.data);
+      return updateTask(userId, taskId, result.data, {
+        onPendingError: handlePendingError,
+      });
     },
-    [userId]
+    [userId, handlePendingError]
   );
 
   const toggleComplete = useCallback(
     async (task) => {
       if (!userId) return;
-      return toggleTaskCompleted(userId, task.id, !task.completed);
+      return toggleTaskCompleted(userId, task.id, !task.completed, {
+        onPendingError: handlePendingError,
+      });
     },
-    [userId]
+    [userId, handlePendingError]
   );
 
   const toggleSubtask = useCallback(
@@ -53,25 +80,33 @@ export function useTasks(userId) {
       const nextSubtasks = (task.subtasks || []).map((sub) =>
         sub.id === subtaskId ? { ...sub, completed: !sub.completed } : sub
       );
-      return updateTaskSubtasks(userId, task.id, nextSubtasks);
+      return updateTaskSubtasks(userId, task.id, nextSubtasks, {
+        onPendingError: handlePendingError,
+      });
     },
-    [userId]
+    [userId, handlePendingError]
   );
 
   const removeTask = useCallback(
     async (taskId) => {
       if (!userId) return;
-      return deleteTask(userId, taskId);
+      return deleteTask(userId, taskId, {
+        onPendingError: handlePendingError,
+      });
     },
-    [userId]
+    [userId, handlePendingError]
   );
 
   return {
     tasks,
     loading,
+    hasSnapshot,
+    hasServerSnapshot,
     error,
+    timedOut,
     hasPendingWrites,
     fromCache,
+    retry,
     addTask,
     editTask,
     toggleComplete,

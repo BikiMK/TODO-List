@@ -12,6 +12,7 @@
 /.next/
 /out/
 /build/
+/dist-electron/
 
 # misc
 .DS_Store

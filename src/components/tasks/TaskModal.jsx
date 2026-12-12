@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Check, Flag, Plus, Trash2 } from "lucide-react";
 import Modal from "@/components/ui/Modal";
 import { PRIORITY_CONFIG } from "@/lib/constants";
@@ -37,6 +37,7 @@ function TaskModalForm({
   const [newSubtask, setNewSubtask] = useState("");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+  const submittingRef = useRef(false);
 
   const todayKey = getDateKeyInTimezone(new Date(), timezone);
   const tomorrowKey = shiftDateKey(todayKey, 1);
@@ -70,11 +71,15 @@ function TaskModalForm({
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (submittingRef.current || saving) {
+      return;
+    }
     if (!title.trim()) {
       setError("Please enter a task title.");
       return;
     }
 
+    submittingRef.current = true;
     setError("");
     setSaving(true);
     try {
@@ -91,6 +96,7 @@ function TaskModalForm({
     } catch (err) {
       setError(err?.message || "Failed to save task.");
     } finally {
+      submittingRef.current = false;
       setSaving(false);
     }
   };

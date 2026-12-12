@@ -6,11 +6,13 @@ import {
   useContext,
   useEffect,
   useMemo,
-  useState,
   useSyncExternalStore,
 } from "react";
 
 const THEME_STORAGE_KEY = "focusflow-theme";
+const THEME_CHANGE_EVENT = "focusflow-theme-change";
+
+let memoryThemeFallback = null;
 
 const ThemeContext = createContext({
   theme: "system",
@@ -18,6 +20,43 @@ const ThemeContext = createContext({
   setTheme: () => {},
   cycleTheme: () => {},
 });
+
+function isValidTheme(value) {
+  return value === "light" || value === "dark" || value === "system";
+}
+
+function subscribeThemeStorage(callback) {
+  if (typeof window === "undefined") return () => {};
+  const handleStorage = (event) => {
+    if (!event || event.key === null || event.key === THEME_STORAGE_KEY) {
+      memoryThemeFallback = null;
+      callback();
+    }
+  };
+  window.addEventListener("storage", handleStorage);
+  window.addEventListener(THEME_CHANGE_EVENT, callback);
+  return () => {
+    window.removeEventListener("storage", handleStorage);
+    window.removeEventListener(THEME_CHANGE_EVENT, callback);
+  };
+}
+
+function getThemeSnapshot() {
+  if (typeof window === "undefined") return "system";
+  try {
+    const stored = window.localStorage.getItem(THEME_STORAGE_KEY);
+    if (isValidTheme(stored)) {
+      return stored;
+    }
+  } catch {
+    // Ignore storage errors
+  }
+  return memoryThemeFallback || "system";
+}
+
+function getThemeServerSnapshot() {
+  return "system";
+}
 
 function subscribeSystemTheme(callback) {
   if (typeof window === "undefined") return () => {};
@@ -34,18 +73,11 @@ function getSystemThemeSnapshot() {
 }
 
 export function ThemeProvider({ children }) {
-  const [theme, setThemeState] = useState(() => {
-    if (typeof window === "undefined") return "system";
-    try {
-      const stored = window.localStorage.getItem(THEME_STORAGE_KEY);
-      if (stored === "light" || stored === "dark" || stored === "system") {
-        return stored;
-      }
-    } catch {
-      // Ignore storage errors
-    }
-    return "system";
-  });
+  const theme = useSyncExternalStore(
+    subscribeThemeStorage,
+    getThemeSnapshot,
+    getThemeServerSnapshot
+  );
 
   const systemTheme = useSyncExternalStore(
     subscribeSystemTheme,
@@ -74,14 +106,17 @@ export function ThemeProvider({ children }) {
   }, [resolvedTheme]);
 
   const setTheme = useCallback((nextTheme) => {
-    if (nextTheme !== "light" && nextTheme !== "dark" && nextTheme !== "system") {
+    if (!isValidTheme(nextTheme)) {
       return;
     }
-    setThemeState(nextTheme);
+    memoryThemeFallback = nextTheme;
     try {
       window.localStorage.setItem(THEME_STORAGE_KEY, nextTheme);
     } catch {
       // Ignore storage errors
+    }
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new Event(THEME_CHANGE_EVENT));
     }
   }, []);
 

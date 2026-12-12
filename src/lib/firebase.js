@@ -8,6 +8,7 @@ import {
 import {
   getFirestore,
   initializeFirestore,
+  memoryLocalCache,
   persistentLocalCache,
   persistentMultipleTabManager,
 } from "firebase/firestore";
@@ -37,30 +38,50 @@ function hasValidConfig(config) {
 
 export const isFirebaseConfigured = hasValidConfig(firebaseConfig);
 
-let app = null;
-let auth = null;
-let db = null;
-let googleProvider = null;
+const GLOBAL_KEY = "__focusflowFirebase";
 
-if (typeof window !== "undefined" && isFirebaseConfigured) {
-  app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
-  auth = getAuth(app);
+function initClientFirebase() {
+  if (typeof window === "undefined" || !isFirebaseConfigured) {
+    return { app: null, auth: null, db: null, googleProvider: null };
+  }
+
+  if (globalThis[GLOBAL_KEY]?.db && globalThis[GLOBAL_KEY]?.auth) {
+    return globalThis[GLOBAL_KEY];
+  }
+
+  const app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
+  const auth = getAuth(app);
   setPersistence(auth, browserLocalPersistence).catch(() => {
     // Fallback gracefully if storage persistence is restricted
   });
 
-  googleProvider = new GoogleAuthProvider();
+  const googleProvider = new GoogleAuthProvider();
   googleProvider.setCustomParameters({ prompt: "select_account" });
 
+  let db = null;
   try {
+    // Firebase v9.22+ / v13 enables experimentalAutoDetectLongPolling by default
+    // while preserving persistentLocalCache and multi-tab synchronization.
     db = initializeFirestore(app, {
       localCache: persistentLocalCache({
         tabManager: persistentMultipleTabManager(),
       }),
     });
   } catch {
-    db = getFirestore(app);
+    try {
+      db = getFirestore(app);
+    } catch {
+      db = initializeFirestore(app, {
+        localCache: memoryLocalCache(),
+      });
+    }
   }
+
+  const instances = { app, auth, db, googleProvider };
+  globalThis[GLOBAL_KEY] = instances;
+  return instances;
 }
+
+const { app, auth, db, googleProvider } = initClientFirebase();
 
 export { app, auth, db, googleProvider };

@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { AlertCircle, X } from "lucide-react";
+import { AlertCircle, RefreshCw, WifiOff, X } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import { useTasks } from "@/hooks/useTasks";
 import { useCategories } from "@/hooks/useCategories";
@@ -46,6 +46,69 @@ const SECTION_META = {
   categories: { title: "Categories" },
 };
 
+function SectionLoadingSkeleton() {
+  return (
+    <div className="space-y-3" aria-busy="true" aria-label="Loading content">
+      {[1, 2, 3].map((n) => (
+        <div
+          key={n}
+          className="h-20 animate-pulse rounded-2xl border border-slate-200/70 bg-white/80 dark:border-white/[0.06] dark:bg-[#161920]"
+        />
+      ))}
+    </div>
+  );
+}
+
+function ConnectionWarningCard({
+  error,
+  isOnline,
+  onRetry,
+  onCreateLocalTask,
+}) {
+  return (
+    <div className="flex flex-col items-center justify-center rounded-2xl border border-amber-500/30 bg-white px-6 py-12 text-center shadow-xs dark:border-amber-500/25 dark:bg-[#161920]">
+      <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-xl bg-amber-500/12 text-amber-600 dark:text-amber-400">
+        {isOnline ? (
+          <AlertCircle className="h-5 w-5" />
+        ) : (
+          <WifiOff className="h-5 w-5" />
+        )}
+      </div>
+      <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+        {isOnline
+          ? "Unable to connect to Cloud Firestore"
+          : "You are offline and no cached data is available"}
+      </h3>
+      <p className="mt-1.5 max-w-md text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+        {error
+          ? error
+          : isOnline
+            ? "Firestore did not respond within 5 seconds. Verify that Cloud Firestore (the '(default)' database) has been created in Firebase Console -> Build -> Firestore Database, and if the console shows net::ERR_BLOCKED_BY_CLIENT for firestore.googleapis.com, disable ad blockers or privacy shields for this site."
+            : "Reconnect to the internet to fetch your tasks from Cloud Firestore, or create a task locally to sync later."}
+      </p>
+      <div className="mt-4 flex flex-wrap items-center justify-center gap-2.5">
+        <button
+          type="button"
+          onClick={onRetry}
+          className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-2 text-xs font-medium text-white transition hover:bg-indigo-700"
+        >
+          <RefreshCw className="h-3.5 w-3.5" />
+          <span>Retry Connection</span>
+        </button>
+        {onCreateLocalTask && (
+          <button
+            type="button"
+            onClick={onCreateLocalTask}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3.5 py-2 text-xs font-medium text-slate-700 transition hover:bg-slate-50 dark:border-white/10 dark:text-slate-200 dark:hover:bg-white/5"
+          >
+            <span>Add Local Task</span>
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
 export default function FocusFlowApp() {
   const router = useRouter();
   const { user, loading: authLoading, timezone, isOnline, logout, setTimezone } =
@@ -78,10 +141,10 @@ export default function FocusFlowApp() {
   }, [authLoading, user, router]);
 
   const userId = user?.uid || null;
-  const tasksHook = useTasks(userId);
-  const categoriesHook = useCategories(userId);
-  const subjectsHook = useSubjects(userId);
-  const studyGoalsHook = useStudyGoals(userId);
+  const tasksHook = useTasks(userId, setActionError);
+  const categoriesHook = useCategories(userId, setActionError);
+  const subjectsHook = useSubjects(userId, setActionError);
+  const studyGoalsHook = useStudyGoals(userId, setActionError);
 
   const hasPendingWrites =
     tasksHook.hasPendingWrites ||
@@ -95,11 +158,98 @@ export default function FocusFlowApp() {
     subjectsHook.fromCache ||
     studyGoalsHook.fromCache;
 
+  const anyLoading =
+    tasksHook.loading ||
+    categoriesHook.loading ||
+    subjectsHook.loading ||
+    studyGoalsHook.loading;
+
+  const allServerConfirmed =
+    tasksHook.hasServerSnapshot &&
+    categoriesHook.hasServerSnapshot &&
+    subjectsHook.hasServerSnapshot &&
+    studyGoalsHook.hasServerSnapshot &&
+    !fromCache;
+
   const listenerError =
     tasksHook.error ||
     categoriesHook.error ||
     subjectsHook.error ||
     studyGoalsHook.error;
+
+  const anyTimedOut =
+    (tasksHook.timedOut && !tasksHook.hasServerSnapshot) ||
+    (categoriesHook.timedOut && !categoriesHook.hasServerSnapshot) ||
+    (subjectsHook.timedOut && !subjectsHook.hasServerSnapshot) ||
+    (studyGoalsHook.timedOut && !studyGoalsHook.hasServerSnapshot);
+
+  const { syncState, syncDetail } = useMemo(() => {
+    if (!isOnline) {
+      return {
+        syncState: "offline",
+        syncDetail: hasPendingWrites
+          ? "Offline: local changes are saved on this device and will sync when reconnected."
+          : "You are offline. Showing local cached data.",
+      };
+    }
+    if (listenerError) {
+      return {
+        syncState: "error",
+        syncDetail: listenerError,
+      };
+    }
+    if (anyTimedOut) {
+      return {
+        syncState: "error",
+        syncDetail:
+          "Firestore connection timed out. Check your internet connection or whether firestore.googleapis.com is blocked by a browser extension.",
+      };
+    }
+    if (hasPendingWrites) {
+      return {
+        syncState: "syncing",
+        syncDetail: "Synchronizing pending local changes to Cloud Firestore...",
+      };
+    }
+    if (anyLoading) {
+      return {
+        syncState: "connecting",
+        syncDetail: "Connecting to Cloud Firestore...",
+      };
+    }
+    if (fromCache || !allServerConfirmed) {
+      return {
+        syncState: "cached",
+        syncDetail:
+          "Showing local persistent cache while verifying server updates.",
+      };
+    }
+    return {
+      syncState: "synced",
+      syncDetail: "All changes are synced with Cloud Firestore.",
+    };
+  }, [
+    isOnline,
+    hasPendingWrites,
+    listenerError,
+    anyTimedOut,
+    anyLoading,
+    fromCache,
+    allServerConfirmed,
+  ]);
+
+  const { retry: retryTasks } = tasksHook;
+  const { retry: retryCategories } = categoriesHook;
+  const { retry: retrySubjects } = subjectsHook;
+  const { retry: retryStudyGoals } = studyGoalsHook;
+
+  const retryAllConnections = useCallback(() => {
+    setActionError("");
+    retryTasks();
+    retryCategories();
+    retrySubjects();
+    retryStudyGoals();
+  }, [retryTasks, retryCategories, retrySubjects, retryStudyGoals]);
 
   const counts = useMemo(() => {
     let todayPending = 0;
@@ -243,6 +393,8 @@ export default function FocusFlowApp() {
           isOnline={isOnline}
           hasPendingWrites={hasPendingWrites}
           fromCache={fromCache}
+          syncState={syncState}
+          syncDetail={syncDetail}
           timezone={timezone}
           onChangeTimezone={setTimezone}
         />
@@ -250,102 +402,177 @@ export default function FocusFlowApp() {
         <main className="mx-auto w-full max-w-6xl flex-1 px-3 py-5 pb-24 sm:px-6 md:pb-8">
           <InstallPromptBanner />
 
-          {(listenerError || actionError) && (
-            <div className="mb-4 flex items-center justify-between gap-3 rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-2.5 text-xs font-medium text-rose-700 dark:text-rose-300">
-              <div className="flex items-center gap-2">
+          {(listenerError || (anyTimedOut && isOnline) || actionError) && (
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-2.5 text-xs font-medium text-rose-700 dark:text-rose-300">
+              <div className="flex min-w-0 flex-1 items-center gap-2">
                 <AlertCircle className="h-4 w-4 shrink-0" />
-                <span>{actionError || listenerError}</span>
+                <span>
+                  {actionError ||
+                    listenerError ||
+                    "Firestore connection timed out. Verify the '(default)' Cloud Firestore database is created in Firebase Console and check if firestore.googleapis.com is blocked by an ad blocker or privacy extension."}
+                </span>
               </div>
-              {actionError && (
-                <button
-                  type="button"
-                  onClick={() => setActionError("")}
-                  aria-label="Dismiss error"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              )}
+              <div className="flex items-center gap-2">
+                {(listenerError || anyTimedOut) && (
+                  <button
+                    type="button"
+                    onClick={retryAllConnections}
+                    className="inline-flex items-center gap-1 rounded-lg bg-rose-600 px-2.5 py-1 text-[11px] font-semibold text-white transition hover:bg-rose-700"
+                  >
+                    <RefreshCw className="h-3 w-3" />
+                    <span>Retry</span>
+                  </button>
+                )}
+                {actionError && (
+                  <button
+                    type="button"
+                    onClick={() => setActionError("")}
+                    aria-label="Dismiss error"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                )}
+              </div>
             </div>
           )}
 
-          {tasksHook.loading ? (
-            <div className="space-y-3">
-              {[1, 2, 3].map((n) => (
-                <div
-                  key={n}
-                  className="h-20 animate-pulse rounded-2xl border border-slate-200/70 bg-white/80 dark:border-white/[0.06] dark:bg-[#161920]"
-                />
-              ))}
+          {hasPendingWrites && (!isOnline || anyTimedOut) && (
+            <div className="mb-4 flex items-center justify-between gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-2 text-xs font-medium text-amber-800 dark:text-amber-200">
+              <span>
+                Local changes are saved on this device and waiting for Cloud
+                Firestore sync.
+              </span>
             </div>
-          ) : activeSection === "dashboard" ? (
-            <DashboardView
-              tasks={tasksHook.tasks}
-              categories={categoriesHook.categories}
-              subjects={subjectsHook.subjects}
-              studyGoals={studyGoalsHook.studyGoals}
-              timezone={timezone}
-              onToggleComplete={tasksHook.toggleComplete}
-              onToggleSubtask={tasksHook.toggleSubtask}
-              onEditTask={openEditTaskModal}
-              onDeleteTask={(task) =>
-                setConfirmTarget({ type: "task", item: task })
-              }
-              onOpenNewTask={() =>
-                openNewTaskModal({
-                  dueDate: getDateKeyInTimezone(new Date(), timezone),
-                })
-              }
-              onNavigateSection={setActiveSection}
-            />
+          )}
+
+          {activeSection === "dashboard" ? (
+            tasksHook.loading && tasksHook.tasks.length === 0 ? (
+              <SectionLoadingSkeleton />
+            ) : (tasksHook.error ||
+                (tasksHook.timedOut && !tasksHook.hasServerSnapshot)) &&
+              tasksHook.tasks.length === 0 ? (
+              <ConnectionWarningCard
+                error={tasksHook.error}
+                isOnline={isOnline}
+                onRetry={retryAllConnections}
+                onCreateLocalTask={() =>
+                  openNewTaskModal({
+                    dueDate: getDateKeyInTimezone(new Date(), timezone),
+                  })
+                }
+              />
+            ) : (
+              <DashboardView
+                tasks={tasksHook.tasks}
+                categories={categoriesHook.categories}
+                subjects={subjectsHook.subjects}
+                studyGoals={studyGoalsHook.studyGoals}
+                timezone={timezone}
+                onToggleComplete={tasksHook.toggleComplete}
+                onToggleSubtask={tasksHook.toggleSubtask}
+                onEditTask={openEditTaskModal}
+                onDeleteTask={(task) =>
+                  setConfirmTarget({ type: "task", item: task })
+                }
+                onOpenNewTask={() =>
+                  openNewTaskModal({
+                    dueDate: getDateKeyInTimezone(new Date(), timezone),
+                  })
+                }
+                onNavigateSection={setActiveSection}
+              />
+            )
           ) : activeSection === "study" ? (
-            <StudyPlannerView
-              tasks={tasksHook.tasks}
-              subjects={subjectsHook.subjects}
-              categories={categoriesHook.categories}
-              studyGoals={studyGoalsHook.studyGoals}
-              selectedSubjectFilter={selectedSubjectFilter}
-              onSelectSubjectFilter={setSelectedSubjectFilter}
-              timezone={timezone}
-              onAddSubject={subjectsHook.addSubject}
-              onEditSubject={subjectsHook.editSubject}
-              onDeleteSubject={(subject) =>
-                setConfirmTarget({ type: "subject", item: subject })
-              }
-              onAddStudyGoal={studyGoalsHook.addStudyGoal}
-              onEditStudyGoal={studyGoalsHook.editStudyGoal}
-              onDeleteStudyGoal={(goal) =>
-                setConfirmTarget({ type: "goal", item: goal })
-              }
-              onToggleComplete={tasksHook.toggleComplete}
-              onToggleSubtask={tasksHook.toggleSubtask}
-              onEditTask={openEditTaskModal}
-              onDeleteTask={(task) =>
-                setConfirmTarget({ type: "task", item: task })
-              }
-              onOpenNewStudyTask={(subjectId) =>
-                openNewTaskModal({ subjectId })
-              }
-            />
+            subjectsHook.loading &&
+            studyGoalsHook.loading &&
+            subjectsHook.subjects.length === 0 &&
+            studyGoalsHook.studyGoals.length === 0 ? (
+              <SectionLoadingSkeleton />
+            ) : (subjectsHook.error ||
+                (subjectsHook.timedOut && !subjectsHook.hasServerSnapshot)) &&
+              (studyGoalsHook.error ||
+                (studyGoalsHook.timedOut && !studyGoalsHook.hasServerSnapshot)) &&
+              subjectsHook.subjects.length === 0 &&
+              studyGoalsHook.studyGoals.length === 0 ? (
+              <ConnectionWarningCard
+                error={subjectsHook.error || studyGoalsHook.error}
+                isOnline={isOnline}
+                onRetry={retryAllConnections}
+              />
+            ) : (
+              <StudyPlannerView
+                tasks={tasksHook.tasks}
+                subjects={subjectsHook.subjects}
+                categories={categoriesHook.categories}
+                studyGoals={studyGoalsHook.studyGoals}
+                selectedSubjectFilter={selectedSubjectFilter}
+                onSelectSubjectFilter={setSelectedSubjectFilter}
+                timezone={timezone}
+                onAddSubject={subjectsHook.addSubject}
+                onEditSubject={subjectsHook.editSubject}
+                onDeleteSubject={(subject) =>
+                  setConfirmTarget({ type: "subject", item: subject })
+                }
+                onAddStudyGoal={studyGoalsHook.addStudyGoal}
+                onEditStudyGoal={studyGoalsHook.editStudyGoal}
+                onDeleteStudyGoal={(goal) =>
+                  setConfirmTarget({ type: "goal", item: goal })
+                }
+                onToggleComplete={tasksHook.toggleComplete}
+                onToggleSubtask={tasksHook.toggleSubtask}
+                onEditTask={openEditTaskModal}
+                onDeleteTask={(task) =>
+                  setConfirmTarget({ type: "task", item: task })
+                }
+                onOpenNewStudyTask={(subjectId) =>
+                  openNewTaskModal({ subjectId })
+                }
+              />
+            )
           ) : activeSection === "categories" ? (
-            <CategoriesView
-              categories={categoriesHook.categories}
-              tasks={tasksHook.tasks}
-              subjects={subjectsHook.subjects}
-              timezone={timezone}
-              onAddCategory={categoriesHook.addCategory}
-              onEditCategory={categoriesHook.editCategory}
-              onDeleteCategory={(cat) =>
-                setConfirmTarget({ type: "category", item: cat })
-              }
-              onToggleComplete={tasksHook.toggleComplete}
-              onToggleSubtask={tasksHook.toggleSubtask}
-              onEditTask={openEditTaskModal}
-              onDeleteTask={(task) =>
-                setConfirmTarget({ type: "task", item: task })
-              }
-              onOpenNewTaskForCategory={(categoryId) =>
-                openNewTaskModal({ categoryId })
-              }
+            categoriesHook.loading && categoriesHook.categories.length === 0 ? (
+              <SectionLoadingSkeleton />
+            ) : (categoriesHook.error ||
+                (categoriesHook.timedOut &&
+                  !categoriesHook.hasServerSnapshot)) &&
+              categoriesHook.categories.length === 0 ? (
+              <ConnectionWarningCard
+                error={categoriesHook.error}
+                isOnline={isOnline}
+                onRetry={retryAllConnections}
+              />
+            ) : (
+              <CategoriesView
+                categories={categoriesHook.categories}
+                tasks={tasksHook.tasks}
+                subjects={subjectsHook.subjects}
+                timezone={timezone}
+                onAddCategory={categoriesHook.addCategory}
+                onEditCategory={categoriesHook.editCategory}
+                onDeleteCategory={(cat) =>
+                  setConfirmTarget({ type: "category", item: cat })
+                }
+                onToggleComplete={tasksHook.toggleComplete}
+                onToggleSubtask={tasksHook.toggleSubtask}
+                onEditTask={openEditTaskModal}
+                onDeleteTask={(task) =>
+                  setConfirmTarget({ type: "task", item: task })
+                }
+                onOpenNewTaskForCategory={(categoryId) =>
+                  openNewTaskModal({ categoryId })
+                }
+              />
+            )
+          ) : tasksHook.loading && tasksHook.tasks.length === 0 ? (
+            <SectionLoadingSkeleton />
+          ) : (tasksHook.error ||
+              (tasksHook.timedOut && !tasksHook.hasServerSnapshot)) &&
+            tasksHook.tasks.length === 0 ? (
+            <ConnectionWarningCard
+              error={tasksHook.error}
+              isOnline={isOnline}
+              onRetry={retryAllConnections}
+              onCreateLocalTask={() => openNewTaskModal()}
             />
           ) : (
             <TaskListView

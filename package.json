@@ -3,11 +3,49 @@
   "version": "1.0.0",
   "private": true,
   "description": "FocusFlow — Cross-Platform To-Do List & Study Planner PWA",
+  "author": "FocusFlow",
+  "main": "electron/main.js",
   "scripts": {
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "desktop:dev": "node electron/dev-runner.js",
+    "desktop:build": "npm run build && node electron/generate-icons.mjs && electron-builder --win"
+  },
+  "build": {
+    "appId": "com.focusflow.widget",
+    "productName": "FocusFlow Widget",
+    "directories": {
+      "buildResources": "electron/assets",
+      "output": "dist-electron"
+    },
+    "files": [
+      "electron/**/*",
+      "out/**/*",
+      "package.json",
+      "!node_modules/**/*",
+      "!electron/dev-runner.js",
+      "!electron/generate-icons.mjs"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "electron/assets/icon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "FocusFlow Widget"
+    }
   },
   "dependencies": {
     "firebase": "^13.5.0",
@@ -19,8 +57,11 @@
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4.3.5",
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0",
     "eslint": "^10.17.0",
     "eslint-config-next": "^16.5.1",
+    "png-to-ico": "^3.0.2",
     "tailwindcss": "^4.3.5"
   }
 }
