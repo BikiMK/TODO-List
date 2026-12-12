@@ -1,0 +1,75 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isValidTask(data) {
+      return data.keys().hasAll(['title', 'priority', 'completed'])
+        && data.title is string
+        && data.title.size() > 0
+        && data.title.size() <= 300
+        && (!('description' in data) || (data.description is string && data.description.size() <= 5000))
+        && data.priority in ['high', 'medium', 'low']
+        && data.completed is bool
+        && (!('subtasks' in data) || (data.subtasks is list && data.subtasks.size() <= 100));
+    }
+
+    function isValidNamedEntity(data) {
+      return data.keys().hasAll(['name'])
+        && data.name is string
+        && data.name.size() > 0
+        && data.name.size() <= 80;
+    }
+
+    function isValidStudyGoal(data) {
+      return data.keys().hasAll(['title', 'targetCount', 'dateKey'])
+        && data.title is string
+        && data.title.size() > 0
+        && data.title.size() <= 200
+        && data.targetCount is number
+        && data.targetCount >= 1
+        && data.targetCount <= 100
+        && data.dateKey is string
+        && data.dateKey.size() == 10;
+    }
+
+    match /users/{userId} {
+      allow read, write: if false;
+
+      match /profile/{profileId} {
+        allow read, write: if isOwner(userId);
+      }
+
+      match /tasks/{taskId} {
+        allow read, delete: if isOwner(userId);
+        allow create, update: if isOwner(userId) && isValidTask(request.resource.data);
+      }
+
+      match /categories/{categoryId} {
+        allow read, delete: if isOwner(userId);
+        allow create, update: if isOwner(userId) && isValidNamedEntity(request.resource.data);
+      }
+
+      match /subjects/{subjectId} {
+        allow read, delete: if isOwner(userId);
+        allow create, update: if isOwner(userId) && isValidNamedEntity(request.resource.data);
+      }
+
+      match /studyGoals/{goalId} {
+        allow read, delete: if isOwner(userId);
+        allow create, update: if isOwner(userId) && isValidStudyGoal(request.resource.data);
+      }
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
