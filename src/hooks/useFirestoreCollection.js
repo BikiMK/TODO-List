@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { collection, onSnapshot, orderBy, query } from "firebase/firestore";
+import { collection, limit, onSnapshot, orderBy, query } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 
 const INITIAL_LOAD_TIMEOUT_MS = 5000;
@@ -31,7 +31,8 @@ export function useFirestoreCollection(
   userId,
   subcollection,
   orderField = "createdAt",
-  orderDirection = "desc"
+  orderDirection = "desc",
+  queryLimit = null
 ) {
   const scopeKey = userId && db ? `${userId}:${subcollection}` : null;
   const [retryNonce, setRetryNonce] = useState(0);
@@ -60,9 +61,14 @@ export function useFirestoreCollection(
 
     let active = true;
     const colRef = collection(db, "users", userId, subcollection);
-    const q = orderField
-      ? query(colRef, orderBy(orderField, orderDirection))
-      : query(colRef);
+    const constraints = [];
+    if (orderField) {
+      constraints.push(orderBy(orderField, orderDirection));
+    }
+    if (typeof queryLimit === "number" && queryLimit > 0) {
+      constraints.push(limit(queryLimit));
+    }
+    const q = query(colRef, ...constraints);
 
     const timeoutId = setTimeout(() => {
       if (!active) return;
@@ -144,7 +150,15 @@ export function useFirestoreCollection(
       clearTimeout(timeoutId);
       unsubscribe();
     };
-  }, [scopeKey, attemptKey, userId, subcollection, orderField, orderDirection]);
+  }, [
+    scopeKey,
+    attemptKey,
+    userId,
+    subcollection,
+    orderField,
+    orderDirection,
+    queryLimit,
+  ]);
 
   if (!scopeKey) {
     return {

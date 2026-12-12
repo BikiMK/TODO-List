@@ -2,9 +2,11 @@
 
 import {
   AlertCircle,
+  BarChart3,
   BookOpen,
   Calendar,
   CalendarClock,
+  CalendarDays,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
@@ -18,6 +20,8 @@ import {
 const SECTION_ICONS = {
   dashboard: LayoutDashboard,
   today: Calendar,
+  calendar: CalendarDays,
+  statistics: BarChart3,
   upcoming: CalendarClock,
   all: Inbox,
   overdue: AlertCircle,
@@ -41,6 +45,8 @@ export default function Sidebar({
   const navItems = [
     { id: "dashboard", label: "Dashboard" },
     { id: "today", label: "Today", count: counts.todayPending },
+    { id: "calendar", label: "Calendar" },
+    { id: "statistics", label: "Statistics" },
     { id: "upcoming", label: "Upcoming", count: counts.upcoming },
     { id: "all", label: "All Tasks", count: counts.pending },
     {

@@ -35,6 +35,8 @@ export const COLOR_SWATCHES = [
 export const NAV_SECTIONS = [
   { id: "dashboard", label: "Dashboard" },
   { id: "today", label: "Today" },
+  { id: "calendar", label: "Calendar" },
+  { id: "statistics", label: "Statistics" },
   { id: "upcoming", label: "Upcoming" },
   { id: "all", label: "All Tasks" },
   { id: "overdue", label: "Overdue" },

@@ -1,18 +1,20 @@
 "use client";
 
 import {
+  BarChart3,
   Calendar,
+  CalendarDays,
   GraduationCap,
-  Inbox,
   LayoutDashboard,
   Plus,
 } from "lucide-react";
 
 const MOBILE_TABS = [
   { id: "today", label: "Today", icon: Calendar },
-  { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
+  { id: "calendar", label: "Calendar", icon: CalendarDays },
+  { id: "statistics", label: "Stats", icon: BarChart3 },
   { id: "study", label: "Study", icon: GraduationCap },
-  { id: "all", label: "All Tasks", icon: Inbox },
+  { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
 ];
 
 export default function MobileBottomNav({
@@ -39,10 +41,10 @@ export default function MobileBottomNav({
         aria-label="Mobile bottom navigation"
         className="pb-safe fixed inset-x-0 bottom-0 z-30 border-t border-slate-200/80 bg-white/95 backdrop-blur-md dark:border-white/10 dark:bg-[#13161d]/95 md:hidden"
       >
-        <div className="relative grid grid-cols-4">
+        <div className="relative grid grid-cols-5">
           <div
             aria-hidden="true"
-            className={`android-tab-indicator pointer-events-none absolute top-0 left-0 flex w-1/4 justify-center ${
+            className={`android-tab-indicator pointer-events-none absolute top-0 left-0 flex w-1/5 justify-center ${
               activeTabIndex >= 0 ? "opacity-100" : "opacity-0"
             }`}
             style={{
@@ -59,7 +61,7 @@ export default function MobileBottomNav({
                 key={tab.id}
                 type="button"
                 onClick={() => onSelectSection(tab.id)}
-                className={`flex min-h-[54px] flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition ${
+                className={`flex min-h-[54px] flex-col items-center justify-center gap-0.5 text-[10.5px] font-medium transition ${
                   isActive
                     ? "text-indigo-600 dark:text-indigo-400"
                     : "text-slate-500 dark:text-slate-400"

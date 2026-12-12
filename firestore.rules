@@ -18,7 +18,19 @@ service cloud.firestore {
         && (!('description' in data) || (data.description is string && data.description.size() <= 5000))
         && data.priority in ['high', 'medium', 'low']
         && data.completed is bool
-        && (!('subtasks' in data) || (data.subtasks is list && data.subtasks.size() <= 100));
+        && (!('subtasks' in data) || (data.subtasks is list && data.subtasks.size() <= 100))
+        && (!('completionHistory' in data) || (data.completionHistory is list && data.completionHistory.size() <= 50))
+        && (!('rescheduleHistory' in data) || (data.rescheduleHistory is list && data.rescheduleHistory.size() <= 50));
+    }
+
+    function isValidDailyStats(data, dateKey) {
+      return dateKey.size() == 10
+        && data.keys().hasAll(['dateKey', 'planned', 'completedDuringDay'])
+        && data.dateKey == dateKey
+        && data.planned is number
+        && data.planned >= 0
+        && data.completedDuringDay is number
+        && data.completedDuringDay >= 0;
     }
 
     function isValidNamedEntity(data) {
@@ -65,6 +77,11 @@ service cloud.firestore {
       match /studyGoals/{goalId} {
         allow read, delete: if isOwner(userId);
         allow create, update: if isOwner(userId) && isValidStudyGoal(request.resource.data);
+      }
+
+      match /dailyStats/{dateKey} {
+        allow read, delete: if isOwner(userId);
+        allow create, update: if isOwner(userId) && isValidDailyStats(request.resource.data, dateKey);
       }
     }
 

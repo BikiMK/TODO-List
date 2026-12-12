@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { AlertCircle, RefreshCw, WifiOff, X } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
@@ -26,6 +27,14 @@ const SECTION_META = {
   today: {
     title: "Today",
     subtitle: "Tasks scheduled for today based on your configured timezone.",
+  },
+  calendar: {
+    title: "Calendar",
+    subtitle: "Plan upcoming work and inspect historical task completion by date.",
+  },
+  statistics: {
+    title: "Statistics",
+    subtitle: "Daily, weekly, monthly, and yearly productivity analytics.",
   },
   upcoming: {
     title: "Upcoming",
@@ -59,6 +68,22 @@ function SectionLoadingSkeleton() {
     </div>
   );
 }
+
+const CalendarView = dynamic(
+  () => import("@/components/calendar/CalendarView"),
+  {
+    ssr: false,
+    loading: () => <SectionLoadingSkeleton />,
+  }
+);
+
+const StatisticsView = dynamic(
+  () => import("@/components/statistics/StatisticsView"),
+  {
+    ssr: false,
+    loading: () => <SectionLoadingSkeleton />,
+  }
+);
 
 function ConnectionWarningCard({
   error,
@@ -153,7 +178,7 @@ export default function FocusFlowApp() {
   }, [authLoading, user, router]);
 
   const userId = user?.uid || null;
-  const tasksHook = useTasks(userId, setActionError);
+  const tasksHook = useTasks(userId, setActionError, timezone);
   const categoriesHook = useCategories(userId, setActionError);
   const subjectsHook = useSubjects(userId, setActionError);
   const studyGoalsHook = useStudyGoals(userId, setActionError);
@@ -334,7 +359,7 @@ export default function FocusFlowApp() {
   const handleSaveTask = async (data) => {
     setActionError("");
     if (editingTask) {
-      await tasksHook.editTask(editingTask.id, data);
+      await tasksHook.editTask(editingTask.id, data, editingTask);
     } else {
       const created = await tasksHook.addTask(data);
       if (created?.id && isAndroidDevice()) {
@@ -344,6 +369,20 @@ export default function FocusFlowApp() {
           setRecentlyAddedTaskId(null);
         }, 360);
       }
+    }
+  };
+
+  const handleArchiveConfirmTarget = async () => {
+    if (!confirmTarget || confirmTarget.type !== "task") return;
+    setDeleting(true);
+    setActionError("");
+    try {
+      await tasksHook.archiveTask(confirmTarget.item.id);
+      setConfirmTarget(null);
+    } catch (err) {
+      setActionError(err?.message || "Failed to archive task.");
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -519,6 +558,32 @@ export default function FocusFlowApp() {
                 onNavigateSection={setActiveSection}
               />
             )
+          ) : activeSection === "calendar" ? (
+            <CalendarView
+              userId={userId}
+              liveTasks={tasksHook.allNonDeletedTasks}
+              categories={categoriesHook.categories}
+              subjects={subjectsHook.subjects}
+              timezone={timezone}
+              onToggleComplete={tasksHook.toggleComplete}
+              onEditTask={openEditTaskModal}
+              onArchiveTask={tasksHook.archiveTask}
+              onUnarchiveTask={tasksHook.unarchiveTask}
+              onDeleteTask={(task) =>
+                setConfirmTarget({ type: "task", item: task })
+              }
+              onOpenNewTaskForDate={(dateKey) =>
+                openNewTaskModal({ dueDate: dateKey })
+              }
+            />
+          ) : activeSection === "statistics" ? (
+            <StatisticsView
+              userId={userId}
+              liveTasks={tasksHook.allNonDeletedTasks}
+              categories={categoriesHook.categories}
+              subjects={subjectsHook.subjects}
+              timezone={timezone}
+            />
           ) : activeSection === "study" ? (
             subjectsHook.loading &&
             studyGoalsHook.loading &&
@@ -618,6 +683,7 @@ export default function FocusFlowApp() {
           ) : (
             <TaskListView
               sectionId={activeSection}
+              userId={userId}
               title={currentMeta.title}
               subtitle={currentMeta.subtitle}
               tasks={tasksHook.tasks}
@@ -664,7 +730,20 @@ export default function FocusFlowApp() {
         open={Boolean(confirmTarget)}
         onClose={() => setConfirmTarget(null)}
         onConfirm={handleConfirmDelete}
+        onSecondaryAction={
+          confirmTarget?.type === "task" && !confirmTarget?.item?.archivedAt
+            ? handleArchiveConfirmTarget
+            : null
+        }
+        secondaryLabel={
+          confirmTarget?.type === "task" && !confirmTarget?.item?.archivedAt
+            ? "Archive (Keep History)"
+            : ""
+        }
         loading={deleting}
+        confirmLabel={
+          confirmTarget?.type === "task" ? "Delete Permanently" : "Delete"
+        }
         title={
           confirmTarget?.type === "task"
             ? "Delete Task"
@@ -676,9 +755,13 @@ export default function FocusFlowApp() {
         }
         message={
           confirmTarget
-            ? `Are you sure you want to delete "${
-                confirmTarget.item.title || confirmTarget.item.name
-              }"? This action cannot be undone.`
+            ? confirmTarget.type === "task"
+              ? `Choose whether to delete "${
+                  confirmTarget.item.title || confirmTarget.item.name
+                }" permanently, or archive it to preserve historical Calendar and Statistics records. Permanent deletion cannot be undone.`
+              : `Are you sure you want to delete "${
+                  confirmTarget.item.title || confirmTarget.item.name
+                }"? This action cannot be undone.`
             : ""
         }
       />

@@ -7,6 +7,8 @@ export default function ConfirmDialog({
   open,
   onClose,
   onConfirm,
+  onSecondaryAction = null,
+  secondaryLabel = "",
   title = "Confirm action",
   message = "Are you sure you want to proceed? This action cannot be undone.",
   confirmLabel = "Delete",
@@ -22,7 +24,7 @@ export default function ConfirmDialog({
           <p className="leading-relaxed">{message}</p>
         </div>
       </div>
-      <div className="mt-6 flex items-center justify-end gap-2.5">
+      <div className="mt-6 flex flex-wrap items-center justify-end gap-2.5">
         <button
           type="button"
           onClick={onClose}
@@ -31,6 +33,16 @@ export default function ConfirmDialog({
         >
           Cancel
         </button>
+        {onSecondaryAction && secondaryLabel && (
+          <button
+            type="button"
+            onClick={onSecondaryAction}
+            disabled={loading}
+            className="rounded-lg border border-indigo-500/30 bg-indigo-500/10 px-3.5 py-2 text-sm font-medium text-indigo-700 transition hover:bg-indigo-500/20 disabled:opacity-50 dark:border-indigo-400/30 dark:bg-indigo-500/15 dark:text-indigo-300 dark:hover:bg-indigo-500/25"
+          >
+            {secondaryLabel}
+          </button>
+        )}
         <button
           type="button"
           onClick={onConfirm}

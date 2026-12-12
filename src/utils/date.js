@@ -168,3 +168,147 @@ export function formatRelativeTimestamp(value, timeZone = DEFAULT_TIMEZONE) {
     minute: "2-digit",
   }).format(date);
 }
+
+/**
+ * Return number of days in a given month (monthIndex is 0-11), handling leap years.
+ */
+export function getDaysInMonth(year, monthIndex) {
+  return new Date(Date.UTC(year, monthIndex + 1, 0)).getUTCDate();
+}
+
+/**
+ * Return YYYY-MM-DD bounds for a given year and 0-based monthIndex.
+ */
+export function getMonthBounds(year, monthIndex) {
+  const daysInMonth = getDaysInMonth(year, monthIndex);
+  const mm = String(monthIndex + 1).padStart(2, "0");
+  const ddEnd = String(daysInMonth).padStart(2, "0");
+  return {
+    year,
+    monthIndex,
+    daysInMonth,
+    startKey: `${year}-${mm}-01`,
+    endKey: `${year}-${mm}-${ddEnd}`,
+  };
+}
+
+/**
+ * Return 0 (Monday) .. 6 (Sunday) weekday index for a YYYY-MM-DD key.
+ */
+export function getMondayWeekdayIndex(dateKey) {
+  if (!dateKey || !/^\d{4}-\d{2}-\d{2}$/.test(dateKey)) return 0;
+  const [y, m, d] = dateKey.split("-").map(Number);
+  const utcDay = new Date(Date.UTC(y, m - 1, d)).getUTCDay(); // 0=Sun..6=Sat
+  return (utcDay + 6) % 7; // 0=Mon..6=Sun
+}
+
+/**
+ * Return Monday-to-Sunday bounds and all 7 dayKeys for the week containing `dateKey`.
+ */
+export function getWeekBounds(dateKey) {
+  const monOffset = getMondayWeekdayIndex(dateKey);
+  const startKey = shiftDateKey(dateKey, -monOffset);
+  const dayKeys = [];
+  for (let i = 0; i < 7; i += 1) {
+    dayKeys.push(shiftDateKey(startKey, i));
+  }
+  return {
+    startKey,
+    endKey: dayKeys[6],
+    dayKeys,
+  };
+}
+
+/**
+ * Return YYYY-MM-DD bounds for a full calendar year.
+ */
+export function getYearBounds(year) {
+  return {
+    year,
+    startKey: `${year}-01-01`,
+    endKey: `${year}-12-31`,
+  };
+}
+
+/**
+ * Enumerate inclusive YYYY-MM-DD keys between startKey and endKey (capped safely).
+ */
+export function enumerateDateKeys(startKey, endKey, maxDays = 400) {
+  if (!startKey || !endKey || startKey > endKey) return [];
+  const keys = [];
+  let cursor = startKey;
+  while (cursor && cursor <= endKey && keys.length < maxDays) {
+    keys.push(cursor);
+    cursor = shiftDateKey(cursor, 1);
+  }
+  return keys;
+}
+
+/**
+ * Format a YYYY-MM-DD key as a readable header like "Saturday, Dec 12, 2026".
+ */
+export function formatFullDateLabel(dateKey) {
+  if (!dateKey || !/^\d{4}-\d{2}-\d{2}$/.test(dateKey)) return "";
+  const [y, m, d] = dateKey.split("-").map(Number);
+  const utc = new Date(Date.UTC(y, m - 1, d));
+  return new Intl.DateTimeFormat("en-US", {
+    timeZone: "UTC",
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  }).format(utc);
+}
+
+/**
+ * Convert a local wall-clock time in `timeZone` on `dateKey` to a UTC Date instant.
+ */
+function zonedWallTimeToUtc(dateKey, hour, minute, second, ms, timeZone) {
+  const [y, m, d] = dateKey.split("-").map(Number);
+  const approxUtc = new Date(Date.UTC(y, m - 1, d, hour, minute, second, ms));
+  try {
+    const parts = new Intl.DateTimeFormat("en-US", {
+      timeZone,
+      hour12: false,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+    }).formatToParts(approxUtc);
+
+    const map = {};
+    for (const part of parts) {
+      if (part.type !== "literal") map[part.type] = Number(part.value);
+    }
+    const tzHour = map.hour === 24 ? 0 : map.hour;
+    const tzAsUtcMs = Date.UTC(
+      map.year,
+      map.month - 1,
+      map.day,
+      tzHour,
+      map.minute,
+      map.second,
+      ms
+    );
+    const offsetMs = tzAsUtcMs - approxUtc.getTime();
+    return new Date(approxUtc.getTime() - offsetMs);
+  } catch {
+    return approxUtc;
+  }
+}
+
+/**
+ * Return exact UTC Date boundaries [start, end] for a YYYY-MM-DD range in `timeZone`.
+ */
+export function getTimezoneRangeUtcBounds(
+  startKey,
+  endKey,
+  timeZone = DEFAULT_TIMEZONE
+) {
+  return {
+    start: zonedWallTimeToUtc(startKey, 0, 0, 0, 0, timeZone),
+    end: zonedWallTimeToUtc(endKey, 23, 59, 59, 999, timeZone),
+  };
+}
