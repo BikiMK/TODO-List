@@ -160,6 +160,11 @@ Static output is generated in `out/`.
 
 FocusFlow includes a lightweight Windows desktop widget (`320×400` default, resizable down to `260px` wide) at the `/widget` route with always-on-top pinning (enabled by default), adaptive native window transparency (100% focused/hovered, 55% unfocused by default, configurable 30%–100%), system tray minimize/restore, startup launch option, window position/size persistence, and real-time Cloud Firestore synchronization.
 
+Exclusive to the Windows Electron desktop application (`v1.0.3+`):
+- **Three-tab compact bar** (`Tasks`, `Stopwatch`, `Timer`) and a compact title bar active timer/stopwatch indicator when viewing `Tasks`.
+- **Stopwatch**: `HH:MM:SS` display, start/pause/resume/reset, split + cumulative lap history, and clear-laps control, accurately tracked in the Electron main process across tabs, minimization, tray hiding, and Windows sleep/wake.
+- **Countdown Timer**: Customizable `HH:MM:SS` duration, quick presets (`5m`, `15m`, `25m`, `30m`, `45m`, `60m`), `+1m` / `+5m` live extensions, slim progress indicator, Web Audio alarm chime, Windows desktop notification (without stealing focus), mute toggle, and dismiss alarm controls. All stopwatch/timer state persists locally in Electron `userData` (`timers-state.json`) and is never written to Cloud Firestore.
+
 ### Desktop Development
 
 ```bash
@@ -174,7 +179,7 @@ This starts (or reuses) the Next.js dev server and opens the Electron widget win
 npm run desktop:build
 ```
 
-- Builds the static Next.js export (`out/`), generates Windows `.ico` / tray icons in `electron/assets/`, and packages an NSIS Windows installer inside **`dist-electron/`** (e.g., `dist-electron/FocusFlow Widget Setup 1.0.2.exe`).
+- Builds the static Next.js export (`out/`), generates Windows `.ico` / tray icons in `electron/assets/`, and packages an NSIS Windows installer inside **`dist-electron/`** (`dist-electron/FocusFlow Widget Setup 1.0.3.exe`).
 - The packaged application runs an embedded loopback static server for `out/` and works independently of `npm run dev`.
 
 ### Desktop Google OAuth Setup (Manual Step)

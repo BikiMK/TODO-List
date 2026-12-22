@@ -4,15 +4,18 @@ const http = require("http");
 const path = require("path");
 const {
   Menu,
+  Notification,
   Tray,
   app,
   BrowserWindow,
   ipcMain,
   nativeImage,
+  powerMonitor,
   safeStorage,
   screen,
   shell,
 } = require("electron");
+const { createTimerManager } = require("./timerManager");
 
 const DEFAULT_WIDTH = 320;
 const DEFAULT_HEIGHT = 400;
@@ -59,6 +62,9 @@ let staticServer = null;
 let activeOAuthServer = null;
 let isQuitting = false;
 let currentOrigin = null;
+let timerManager = null;
+let activeTimerNotification = null;
+let lastNotifiedCompletionId = 0;
 
 // Centralized native opacity controller state
 let adaptiveTransparencyEnabled = true;
@@ -1004,6 +1010,111 @@ function registerIpcHandlers() {
     }
     return startExternalGoogleOAuth(clientId);
   });
+
+  // Stopwatch & Countdown Timer IPC (main process authoritative state)
+  ipcMain.handle("focusflow:timer-get-state", () =>
+    timerManager ? timerManager.getSnapshot() : null
+  );
+  ipcMain.handle("focusflow:timer-set-tab", (_event, tab) =>
+    timerManager ? timerManager.setActiveTab(tab) : null
+  );
+  ipcMain.handle("focusflow:stopwatch-start", () =>
+    timerManager ? timerManager.stopwatchStart() : null
+  );
+  ipcMain.handle("focusflow:stopwatch-pause", () =>
+    timerManager ? timerManager.stopwatchPause() : null
+  );
+  ipcMain.handle("focusflow:stopwatch-reset", () =>
+    timerManager ? timerManager.stopwatchReset() : null
+  );
+  ipcMain.handle("focusflow:stopwatch-lap", () =>
+    timerManager ? timerManager.stopwatchLap() : null
+  );
+  ipcMain.handle("focusflow:stopwatch-clear-laps", () =>
+    timerManager ? timerManager.stopwatchClearLaps() : null
+  );
+  ipcMain.handle("focusflow:timer-set-duration", (_event, durationMs) =>
+    timerManager ? timerManager.timerSetDuration(durationMs) : null
+  );
+  ipcMain.handle("focusflow:timer-start", (_event, durationMs) =>
+    timerManager ? timerManager.timerStart(durationMs) : null
+  );
+  ipcMain.handle("focusflow:timer-pause", () =>
+    timerManager ? timerManager.timerPause() : null
+  );
+  ipcMain.handle("focusflow:timer-reset", () =>
+    timerManager ? timerManager.timerReset() : null
+  );
+  ipcMain.handle("focusflow:timer-add-time", (_event, deltaMs) =>
+    timerManager ? timerManager.timerAddTime(deltaMs) : null
+  );
+  ipcMain.handle("focusflow:timer-dismiss-alarm", () => {
+    closeActiveTimerNotification();
+    return timerManager ? timerManager.timerDismissAlarm() : null;
+  });
+  ipcMain.handle("focusflow:timer-set-muted", (_event, muted) =>
+    timerManager ? timerManager.timerSetMuted(muted) : null
+  );
+}
+
+function closeActiveTimerNotification() {
+  if (activeTimerNotification) {
+    try {
+      activeTimerNotification.close();
+    } catch {
+      // Ignore notification close errors
+    }
+    activeTimerNotification = null;
+  }
+}
+
+function formatDurationHuman(ms) {
+  const totalSec = Math.max(0, Math.round((Number(ms) || 0) / 1000));
+  const hrs = Math.floor(totalSec / 3600);
+  const mins = Math.floor((totalSec % 3600) / 60);
+  const secs = totalSec % 60;
+  if (hrs > 0) {
+    return `${hrs}h ${mins}m${secs > 0 ? ` ${secs}s` : ""}`;
+  }
+  if (mins > 0) {
+    return `${mins}m${secs > 0 ? ` ${secs}s` : ""}`;
+  }
+  return `${secs}s`;
+}
+
+function initTimerManager() {
+  timerManager = createTimerManager({
+    stateFilePath: path.join(app.getPath("userData"), "timers-state.json"),
+    onStateChange: (snapshot) => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send("focusflow:timer-state-changed", snapshot);
+      }
+    },
+    onTimerCompleted: (snapshot) => {
+      const eventId = snapshot?.timer?.completedEventId || 0;
+      if (eventId <= lastNotifiedCompletionId) return;
+      lastNotifiedCompletionId = eventId;
+
+      if (!Notification.isSupported()) return;
+      closeActiveTimerNotification();
+
+      const durationText = formatDurationHuman(snapshot?.timer?.durationMs);
+      const notification = new Notification({
+        title: "FocusFlow Timer Finished",
+        body: `Your ${durationText} countdown is complete.`,
+        icon: getTrayIcon(),
+        silent: Boolean(snapshot?.timer?.muted),
+      });
+      activeTimerNotification = notification;
+      notification.on("close", () => {
+        if (activeTimerNotification === notification) {
+          activeTimerNotification = null;
+        }
+      });
+      notification.show();
+    },
+  });
+  timerManager.load();
 }
 
 const gotSingleInstanceLock = app.requestSingleInstanceLock();
@@ -1017,8 +1128,16 @@ if (!gotSingleInstanceLock) {
 
   app.whenReady().then(async () => {
     app.setAppUserModelId("com.focusflow.widget");
+    initTimerManager();
     registerIpcHandlers();
     await createWidgetWindow();
+
+    powerMonitor.on("resume", () => {
+      if (timerManager) timerManager.reconcile();
+    });
+    powerMonitor.on("unlock-screen", () => {
+      if (timerManager) timerManager.reconcile();
+    });
 
     tray = new Tray(getTrayIcon());
     tray.setToolTip("FocusFlow Widget");
@@ -1038,6 +1157,10 @@ if (!gotSingleInstanceLock) {
     isQuitting = true;
     stopOpacityPolling();
     saveCurrentWindowBounds();
+    closeActiveTimerNotification();
+    if (timerManager) {
+      timerManager.prepareForQuit();
+    }
     if (activeOAuthServer) {
       try {
         activeOAuthServer.close();

@@ -10,9 +10,12 @@ import {
 } from "react";
 import {
   AlertCircle,
+  BellOff,
   Check,
   Clock,
   ExternalLink,
+  Hourglass,
+  ListTodo,
   LogOut,
   Minus,
   Pencil,
@@ -21,6 +24,7 @@ import {
   Plus,
   RefreshCw,
   Settings,
+  Timer,
   Trash2,
   X,
 } from "lucide-react";
@@ -32,6 +36,12 @@ import {
   getDateKeyInTimezone,
 } from "@/utils/date";
 import { sortTasks } from "@/utils/stats";
+import { playAlarmChime, unlockTimerAudio } from "@/utils/desktopSound";
+import {
+  CountdownTimerPanel,
+  StopwatchPanel,
+  formatCompactTitlebarDuration,
+} from "./DesktopTimerTools";
 
 const PRIORITY_META = {
   high: {
@@ -168,6 +178,11 @@ export default function DesktopWidget() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const settingsRef = useRef(null);
 
+  // Electron-only Stopwatch & Countdown Timer state (mirrored from main process)
+  const isElectronDesktop = Boolean(desktopBridge?.isDesktop);
+  const [timerState, setTimerState] = useState(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
   useEffect(() => {
     if (!desktopBridge) return;
 
@@ -221,11 +236,208 @@ export default function DesktopWidget() {
       }
     });
 
+    if (typeof desktopBridge.getTimerState === "function") {
+      desktopBridge
+        .getTimerState()
+        .then((snapshot) => {
+          if (active && snapshot) {
+            setTimerState(snapshot);
+            setNowMs(Date.now());
+          }
+        })
+        .catch(() => {});
+    }
+
+    const unsubscribeTimers =
+      typeof desktopBridge.onTimerStateChange === "function"
+        ? desktopBridge.onTimerStateChange((snapshot) => {
+            if (snapshot) {
+              setTimerState(snapshot);
+              setNowMs(Date.now());
+            }
+          })
+        : null;
+
     return () => {
       active = false;
       if (typeof unsubscribe === "function") unsubscribe();
+      if (typeof unsubscribeTimers === "function") unsubscribeTimers();
     };
   }, [desktopBridge]);
+
+  const anyTimingRunning = Boolean(
+    isElectronDesktop &&
+      (timerState?.stopwatch?.running || timerState?.timer?.running)
+  );
+
+  useEffect(() => {
+    if (!anyTimingRunning) return;
+    const id = setInterval(() => {
+      setNowMs(Date.now());
+    }, 200);
+    return () => clearInterval(id);
+  }, [anyTimingRunning]);
+
+  const alarmActive = Boolean(isElectronDesktop && timerState?.timer?.alarmActive);
+  const alarmMuted = Boolean(timerState?.timer?.muted);
+  const completedEventId = timerState?.timer?.completedEventId || 0;
+
+  useEffect(() => {
+    if (!alarmActive || alarmMuted) return;
+    const initial = setTimeout(() => {
+      playAlarmChime();
+    }, 0);
+    const repeat = setInterval(() => {
+      playAlarmChime();
+    }, 2400);
+    return () => {
+      clearTimeout(initial);
+      clearInterval(repeat);
+    };
+  }, [alarmActive, alarmMuted, completedEventId]);
+
+  const activeTab = isElectronDesktop
+    ? timerState?.activeTab || "tasks"
+    : "tasks";
+
+  const stopwatchElapsedMs = useMemo(() => {
+    const sw = timerState?.stopwatch;
+    if (!sw) return 0;
+    const base = Math.max(0, Number(sw.accumulatedMs) || 0);
+    if (sw.running && typeof sw.startedAtMs === "number") {
+      return base + Math.max(0, nowMs - sw.startedAtMs);
+    }
+    return base;
+  }, [timerState, nowMs]);
+
+  const timerRemainingMs = useMemo(() => {
+    const tm = timerState?.timer;
+    if (!tm) return 25 * 60 * 1000;
+    if (tm.running && typeof tm.deadlineMs === "number") {
+      return Math.max(0, tm.deadlineMs - nowMs);
+    }
+    return Math.max(0, Number(tm.remainingMs) || 0);
+  }, [timerState, nowMs]);
+
+  const handleSelectTab = useCallback(
+    async (tab) => {
+      if (!isElectronDesktop || !desktopBridge?.setTimerTab) return;
+      const next = await desktopBridge.setTimerTab(tab);
+      if (next) setTimerState(next);
+    },
+    [isElectronDesktop, desktopBridge]
+  );
+
+  const handleStopwatchStart = useCallback(async () => {
+    if (!desktopBridge?.stopwatchStart) return;
+    const next = await desktopBridge.stopwatchStart();
+    if (next) {
+      setTimerState(next);
+      setNowMs(Date.now());
+    }
+  }, [desktopBridge]);
+
+  const handleStopwatchPause = useCallback(async () => {
+    if (!desktopBridge?.stopwatchPause) return;
+    const next = await desktopBridge.stopwatchPause();
+    if (next) {
+      setTimerState(next);
+      setNowMs(Date.now());
+    }
+  }, [desktopBridge]);
+
+  const handleStopwatchReset = useCallback(async () => {
+    if (!desktopBridge?.stopwatchReset) return;
+    const next = await desktopBridge.stopwatchReset();
+    if (next) {
+      setTimerState(next);
+      setNowMs(Date.now());
+    }
+  }, [desktopBridge]);
+
+  const handleStopwatchLap = useCallback(async () => {
+    if (!desktopBridge?.stopwatchLap) return;
+    const next = await desktopBridge.stopwatchLap();
+    if (next) setTimerState(next);
+  }, [desktopBridge]);
+
+  const handleStopwatchClearLaps = useCallback(async () => {
+    if (!desktopBridge?.stopwatchClearLaps) return;
+    const next = await desktopBridge.stopwatchClearLaps();
+    if (next) setTimerState(next);
+  }, [desktopBridge]);
+
+  const handleTimerSetDuration = useCallback(
+    async (ms) => {
+      if (!desktopBridge?.timerSetDuration) return;
+      unlockTimerAudio();
+      const next = await desktopBridge.timerSetDuration(ms);
+      if (next) {
+        setTimerState(next);
+        setNowMs(Date.now());
+      }
+    },
+    [desktopBridge]
+  );
+
+  const handleTimerStart = useCallback(
+    async (optionalDurationMs) => {
+      if (!desktopBridge?.timerStart) return;
+      unlockTimerAudio();
+      const next = await desktopBridge.timerStart(optionalDurationMs);
+      if (next) {
+        setTimerState(next);
+        setNowMs(Date.now());
+      }
+    },
+    [desktopBridge]
+  );
+
+  const handleTimerPause = useCallback(async () => {
+    if (!desktopBridge?.timerPause) return;
+    const next = await desktopBridge.timerPause();
+    if (next) {
+      setTimerState(next);
+      setNowMs(Date.now());
+    }
+  }, [desktopBridge]);
+
+  const handleTimerReset = useCallback(async () => {
+    if (!desktopBridge?.timerReset) return;
+    const next = await desktopBridge.timerReset();
+    if (next) {
+      setTimerState(next);
+      setNowMs(Date.now());
+    }
+  }, [desktopBridge]);
+
+  const handleTimerAddTime = useCallback(
+    async (deltaMs) => {
+      if (!desktopBridge?.timerAddTime) return;
+      const next = await desktopBridge.timerAddTime(deltaMs);
+      if (next) {
+        setTimerState(next);
+        setNowMs(Date.now());
+      }
+    },
+    [desktopBridge]
+  );
+
+  const handleTimerDismissAlarm = useCallback(async () => {
+    if (!desktopBridge?.timerDismissAlarm) return;
+    const next = await desktopBridge.timerDismissAlarm();
+    if (next) setTimerState(next);
+  }, [desktopBridge]);
+
+  const handleTimerToggleMute = useCallback(
+    async (muted) => {
+      if (!desktopBridge?.timerSetMuted) return;
+      unlockTimerAudio();
+      const next = await desktopBridge.timerSetMuted(muted);
+      if (next) setTimerState(next);
+    },
+    [desktopBridge]
+  );
 
   useEffect(() => {
     const handleOutside = (event) => {
@@ -485,7 +697,7 @@ export default function DesktopWidget() {
         className="flex h-9 shrink-0 items-center justify-between border-b border-white/[0.08] bg-[#11141d] px-2.5"
         style={{ WebkitAppRegion: "drag" }}
       >
-        <div className="flex min-w-0 items-center gap-2">
+        <div className="flex min-w-0 items-center gap-1.5 overflow-hidden">
           <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-violet-500 shadow-[0_0_8px_rgba(139,92,246,0.6)]" />
           <span className="truncate text-xs font-semibold tracking-tight text-slate-100">
             FocusFlow
@@ -498,12 +710,72 @@ export default function DesktopWidget() {
                   ? "Firestore unreachable"
                   : `Sync status: ${badge.label}`)
               }
-              className="inline-flex items-center gap-1 rounded-full border border-white/10 bg-white/[0.04] px-1.5 py-0.5 text-[10px] font-medium"
+              className="inline-flex shrink-0 items-center gap-1 rounded-full border border-white/10 bg-white/[0.04] px-1.5 py-0.5 text-[10px] font-medium"
               style={{ WebkitAppRegion: "no-drag" }}
             >
               <span className={`h-1.5 w-1.5 rounded-full ${badge.dot}`} />
-              <span className={badge.text}>{badge.label}</span>
+              <span className={`${badge.text} hidden min-[290px]:inline`}>
+                {badge.label}
+              </span>
             </span>
+          )}
+
+          {isElectronDesktop && activeTab === "tasks" && (
+            <div
+              className="flex min-w-0 items-center gap-1"
+              style={{ WebkitAppRegion: "no-drag" }}
+            >
+              {alarmActive ? (
+                <div className="inline-flex items-center gap-1 rounded-full border border-rose-500/40 bg-rose-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-rose-200">
+                  <button
+                    type="button"
+                    onClick={() => handleSelectTab("timer")}
+                    title="Open Timer tab"
+                    className="inline-flex items-center gap-1"
+                  >
+                    <Hourglass className="h-2.5 w-2.5 animate-pulse" />
+                    <span>Done</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleTimerDismissAlarm}
+                    title="Dismiss alarm"
+                    aria-label="Dismiss timer alarm"
+                    className="rounded hover:bg-rose-500/30"
+                  >
+                    <BellOff className="h-2.5 w-2.5" />
+                  </button>
+                </div>
+              ) : (
+                timerState?.timer?.running && (
+                  <button
+                    type="button"
+                    onClick={() => handleSelectTab("timer")}
+                    title="Active countdown timer (click to view)"
+                    className="inline-flex shrink-0 items-center gap-1 rounded-full border border-violet-500/35 bg-violet-500/15 px-1.5 py-0.5 font-mono text-[10px] font-medium text-violet-200 tabular-nums hover:bg-violet-500/25"
+                  >
+                    <Hourglass className="h-2.5 w-2.5 text-violet-300" />
+                    <span>
+                      {formatCompactTitlebarDuration(timerRemainingMs, true)}
+                    </span>
+                  </button>
+                )
+              )}
+
+              {timerState?.stopwatch?.running && (
+                <button
+                  type="button"
+                  onClick={() => handleSelectTab("stopwatch")}
+                  title="Active stopwatch (click to view)"
+                  className="inline-flex shrink-0 items-center gap-1 rounded-full border border-sky-500/30 bg-sky-500/15 px-1.5 py-0.5 font-mono text-[10px] font-medium text-sky-200 tabular-nums hover:bg-sky-500/25"
+                >
+                  <Timer className="h-2.5 w-2.5 text-sky-300" />
+                  <span>
+                    {formatCompactTitlebarDuration(stopwatchElapsedMs, false)}
+                  </span>
+                </button>
+              )}
+            </div>
           )}
         </div>
 
@@ -555,8 +827,88 @@ export default function DesktopWidget() {
         </div>
       </header>
 
+      {/* Electron-exclusive compact 3-tab navigation */}
+      {isElectronDesktop && (
+        <nav
+          aria-label="Widget sections"
+          className="grid shrink-0 grid-cols-3 border-b border-white/[0.08] bg-[#0f121a] px-1.5 py-1 gap-1"
+        >
+          <button
+            type="button"
+            onClick={() => handleSelectTab("tasks")}
+            className={`flex items-center justify-center gap-1.5 rounded-md py-1 text-[11px] font-medium transition ${
+              activeTab === "tasks"
+                ? "bg-violet-600/25 text-violet-200 ring-1 ring-violet-500/40"
+                : "text-slate-400 hover:bg-white/[0.04] hover:text-slate-200"
+            }`}
+          >
+            <ListTodo className="h-3 w-3" />
+            <span>Tasks</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handleSelectTab("stopwatch")}
+            className={`flex items-center justify-center gap-1.5 rounded-md py-1 text-[11px] font-medium transition ${
+              activeTab === "stopwatch"
+                ? "bg-violet-600/25 text-violet-200 ring-1 ring-violet-500/40"
+                : "text-slate-400 hover:bg-white/[0.04] hover:text-slate-200"
+            }`}
+          >
+            <Timer className="h-3 w-3" />
+            <span>Stopwatch</span>
+            {timerState?.stopwatch?.running && activeTab !== "stopwatch" && (
+              <span className="h-1.5 w-1.5 rounded-full bg-sky-400 animate-pulse" />
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handleSelectTab("timer")}
+            className={`flex items-center justify-center gap-1.5 rounded-md py-1 text-[11px] font-medium transition ${
+              activeTab === "timer"
+                ? "bg-violet-600/25 text-violet-200 ring-1 ring-violet-500/40"
+                : "text-slate-400 hover:bg-white/[0.04] hover:text-slate-200"
+            }`}
+          >
+            <Hourglass className="h-3 w-3" />
+            <span>Timer</span>
+            {(timerState?.timer?.running || alarmActive) &&
+              activeTab !== "timer" && (
+                <span
+                  className={`h-1.5 w-1.5 rounded-full animate-pulse ${
+                    alarmActive ? "bg-rose-400" : "bg-violet-400"
+                  }`}
+                />
+              )}
+          </button>
+        </nav>
+      )}
+
       {/* Body */}
-      {authLoading ? (
+      {isElectronDesktop && activeTab === "stopwatch" ? (
+        <StopwatchPanel
+          stopwatch={timerState?.stopwatch}
+          elapsedMs={stopwatchElapsedMs}
+          onStart={handleStopwatchStart}
+          onPause={handleStopwatchPause}
+          onReset={handleStopwatchReset}
+          onLap={handleStopwatchLap}
+          onClearLaps={handleStopwatchClearLaps}
+        />
+      ) : isElectronDesktop && activeTab === "timer" ? (
+        <CountdownTimerPanel
+          timer={timerState?.timer}
+          remainingMs={timerRemainingMs}
+          onSetDuration={handleTimerSetDuration}
+          onStart={handleTimerStart}
+          onPause={handleTimerPause}
+          onReset={handleTimerReset}
+          onAddTime={handleTimerAddTime}
+          onDismissAlarm={handleTimerDismissAlarm}
+          onToggleMute={handleTimerToggleMute}
+        />
+      ) : authLoading ? (
         <div className="flex flex-1 items-center justify-center">
           <div className="h-5 w-5 animate-spin rounded-full border-2 border-violet-500 border-t-transparent" />
         </div>

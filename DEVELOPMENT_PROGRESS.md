@@ -62,3 +62,10 @@ FocusFlow has been implemented across Phases 1–6 as a Next.js App Router stati
 - **System UI Font Stack**: Avoided build-time remote Google Font fetching so static builds succeed deterministically offline and load with zero font shift on mobile.
 - **Timezone-Accurate Day Boundaries**: `src/utils/date.js` uses `Intl.DateTimeFormat("en-CA", { timeZone })` to compute `YYYY-MM-DD` keys in the user's configured timezone (`Asia/Kolkata` by default).
 - **React 19 Compiler & Lint Compliance**: Replaced effect-based state resets with keyed modal forms and `useSyncExternalStore` for `matchMedia` and `navigator.onLine`, achieving zero ESLint errors and zero warnings.
+
+### Phase 6 — Android PWA Motion, Calendar & Statistics, and Desktop v1.0.3 Timing Suite
+- **Android PWA Micro-Interactions & Splash**: Added Android-only launch splash (`SplashController`) and lightweight view transitions without affecting the Electron widget.
+- **Calendar & Advanced Statistics (Web + Android PWA)**: Added permanent task history (`scheduledDateKey`, `originalScheduledDateKey`, `completedDateKey`, `completedOnTime`, archiving, soft deletion), Month/Week Calendar, Daily/Weekly/Monthly/Yearly/Custom Statistics with Recharts, and Spark-plan `dailyStats` caching.
+- **Windows Electron Desktop Widget (`v1.0.3`)**:
+  - Added desktop-exclusive **Tasks / Stopwatch / Timer** three-tab navigation (`src/components/widget/DesktopWidget.jsx`, `DesktopTimerTools.jsx`) and compact title bar active readout.
+  - Added `electron/timerManager.js` backed by wall-clock timestamps, `powerMonitor` sleep/wake reconciliation, non-focus-stealing Windows `Notification` alerts, duplicate-completion guards, Web Audio chimes (`src/utils/desktopSound.js`), and local `userData/timers-state.json` persistence while keeping existing always-on-top and native adaptive transparency controllers unchanged.
