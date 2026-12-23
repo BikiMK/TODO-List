@@ -41,6 +41,31 @@ body {
   padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
 }
 
+/* Android-only fixed shell & inner scroll viewport */
+html[data-android="true"],
+html[data-android="true"] body {
+  height: 100%;
+  overflow: hidden;
+}
+
+html[data-android="true"] .android-shell-viewport {
+  height: 100vh;
+  height: 100dvh;
+  max-height: 100dvh;
+  overflow: hidden;
+}
+
+html[data-android="true"] .android-main-scroll {
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  -webkit-overflow-scrolling: touch;
+  padding-bottom: calc(6.5rem + env(safe-area-inset-bottom));
+}
+
+html[data-android="true"] .android-fab-safe {
+  bottom: calc(4.75rem + env(safe-area-inset-bottom));
+}
+
 /* Minimal scrollbar */
 ::-webkit-scrollbar {
   width: 6px;
@@ -245,6 +270,109 @@ html[data-android="true"] .android-tab-indicator {
   will-change: transform, opacity;
 }
 
+@keyframes ff-android-ripple {
+  from {
+    opacity: 0.36;
+    transform: scale(0);
+  }
+  to {
+    opacity: 0;
+    transform: scale(1);
+  }
+}
+
+@keyframes ff-android-auth-enter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes ff-profile-menu-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -6px, 0) scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes ff-profile-menu-out {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(0, -6px, 0) scale(0.94);
+  }
+}
+
+@keyframes ff-backdrop-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+html[data-android="true"] .android-signin-btn {
+  transition: transform 160ms ease-out, background-color 180ms ease-out, border-color 180ms ease-out;
+  will-change: transform;
+}
+
+html[data-android="true"] .android-signin-btn:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+html[data-android="true"] .android-btn-ripple {
+  animation: ff-android-ripple 230ms ease-out forwards;
+  will-change: transform, opacity;
+}
+
+html[data-android="true"] .android-auth-enter {
+  animation: ff-android-auth-enter 220ms ease-out both;
+  will-change: transform, opacity;
+}
+
+html[data-android="true"] .android-profile-trigger {
+  transition: transform 150ms ease-out;
+  will-change: transform;
+}
+
+html[data-android="true"] .android-profile-trigger:active {
+  transform: scale(0.94);
+}
+
+html[data-android="true"] .android-profile-backdrop-in {
+  animation: ff-fade-in 180ms ease-out both;
+}
+
+html[data-android="true"] .android-profile-backdrop-out {
+  animation: ff-backdrop-out 170ms ease-out forwards;
+  pointer-events: none;
+}
+
+html[data-android="true"] .android-profile-menu-in {
+  transform-origin: top right;
+  animation: ff-profile-menu-in 200ms ease-out both;
+  will-change: transform, opacity;
+}
+
+html[data-android="true"] .android-profile-menu-out {
+  transform-origin: top right;
+  animation: ff-profile-menu-out 170ms ease-out forwards;
+  pointer-events: none;
+  will-change: transform, opacity;
+}
+
 @media (prefers-reduced-motion: reduce) {
   html[data-android="true"] .android-splash-screen,
   html[data-android="true"] .android-splash-logo,
@@ -262,7 +390,15 @@ html[data-android="true"] .android-tab-indicator {
   html[data-android="true"] .android-progress-bar,
   html[data-android="true"] .android-drawer-backdrop,
   html[data-android="true"] .android-drawer-panel,
-  html[data-android="true"] .android-tab-indicator {
+  html[data-android="true"] .android-tab-indicator,
+  html[data-android="true"] .android-signin-btn,
+  html[data-android="true"] .android-btn-ripple,
+  html[data-android="true"] .android-auth-enter,
+  html[data-android="true"] .android-profile-trigger,
+  html[data-android="true"] .android-profile-backdrop-in,
+  html[data-android="true"] .android-profile-backdrop-out,
+  html[data-android="true"] .android-profile-menu-in,
+  html[data-android="true"] .android-profile-menu-out {
     animation: none !important;
     transition: none !important;
     transform: none !important;

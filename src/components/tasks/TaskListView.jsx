@@ -2,7 +2,9 @@
 
 import { useCallback, useMemo, useRef, useState } from "react";
 import {
+  AlertCircle,
   ArrowUpDown,
+  Calendar,
   CheckCircle2,
   Filter,
   Inbox,
@@ -13,13 +15,23 @@ import {
 } from "lucide-react";
 import TaskCard from "./TaskCard";
 import EmptyState from "@/components/ui/EmptyState";
-import { DEFAULT_TIMEZONE, classifyTaskSchedule } from "@/utils/date";
-import { sortTasks } from "@/utils/stats";
+import {
+  DEFAULT_TIMEZONE,
+  classifyTaskSchedule,
+  getDateKeyInTimezone,
+} from "@/utils/date";
+import {
+  partitionTodayAndOverdueTasks,
+  sortOverdueTasks,
+  sortTasks,
+} from "@/utils/stats";
 import { fetchCompletedTasksPage } from "@/services/firestoreService";
 
 export default function TaskListView({
   sectionId,
   userId = null,
+  isAndroid = false,
+  todayKey = null,
   title,
   subtitle,
   tasks = [],
@@ -33,6 +45,7 @@ export default function TaskListView({
   onToggleComplete,
   onToggleSubtask,
   onEditTask,
+  onRescheduleTask = null,
   onDeleteTask,
   onOpenNewTask,
 }) {
@@ -104,28 +117,26 @@ export default function TaskListView({
     return map;
   }, [subjects]);
 
-  const filteredTasks = useMemo(() => {
-    const queryLower = searchQuery.trim().toLowerCase();
+  const activeTodayKey = todayKey || getDateKeyInTimezone(new Date(), timezone);
+  const showMobileOverdueSection = isAndroid && sectionId === "today";
 
-    const base = combinedTasks.filter((task) => {
-      const { isToday, isUpcoming, isOverdue } = classifyTaskSchedule(
-        task,
-        timezone
-      );
+  const todaySummary = useMemo(
+    () =>
+      showMobileOverdueSection
+        ? partitionTodayAndOverdueTasks(combinedTasks, timezone, activeTodayKey)
+        : null,
+    [showMobileOverdueSection, combinedTasks, timezone, activeTodayKey]
+  );
 
-      // Section filtering
-      if (sectionId === "today" && !isToday) return false;
-      if (sectionId === "upcoming" && !isUpcoming) return false;
-      if (sectionId === "overdue" && !isOverdue) return false;
-      if (sectionId === "completed" && !task.completed) return false;
+  const matchesActiveFilters = useCallback(
+    (task) => {
+      const queryLower = searchQuery.trim().toLowerCase();
 
-      // Status filter (useful in All Tasks or Today)
       if (sectionId !== "completed" && sectionId !== "overdue") {
         if (statusFilter === "pending" && task.completed) return false;
         if (statusFilter === "completed" && !task.completed) return false;
       }
 
-      // Priority / Category / Subject filters
       if (priorityFilter !== "all" && task.priority !== priorityFilter) {
         return false;
       }
@@ -142,7 +153,6 @@ export default function TaskListView({
         }
       }
 
-      // Search query
       if (queryLower) {
         const titleMatch = (task.title || "").toLowerCase().includes(queryLower);
         const descMatch = (task.description || "")
@@ -155,18 +165,71 @@ export default function TaskListView({
       }
 
       return true;
+    },
+    [
+      sectionId,
+      statusFilter,
+      priorityFilter,
+      categoryFilter,
+      subjectFilter,
+      searchQuery,
+    ]
+  );
+
+  const { overdueTasks, filteredTasks } = useMemo(() => {
+    if (showMobileOverdueSection) {
+      const overdueBase = [];
+      const todayBase = [];
+
+      for (const task of combinedTasks) {
+        const { isToday, isOverdue } = classifyTaskSchedule(
+          task,
+          timezone,
+          activeTodayKey
+        );
+        if (!isOverdue && !isToday) continue;
+        if (!matchesActiveFilters(task)) continue;
+
+        if (isOverdue && !task.completed) {
+          overdueBase.push(task);
+        } else if (isToday) {
+          todayBase.push(task);
+        }
+      }
+
+      return {
+        overdueTasks: sortOverdueTasks(overdueBase, timezone),
+        filteredTasks: sortTasks(todayBase, sortBy, timezone),
+      };
+    }
+
+    const base = combinedTasks.filter((task) => {
+      const { isToday, isUpcoming, isOverdue } = classifyTaskSchedule(
+        task,
+        timezone,
+        activeTodayKey
+      );
+
+      // Section filtering
+      if (sectionId === "today" && !isToday) return false;
+      if (sectionId === "upcoming" && !isUpcoming) return false;
+      if (sectionId === "overdue" && !isOverdue) return false;
+      if (sectionId === "completed" && !task.completed) return false;
+
+      return matchesActiveFilters(task);
     });
 
-    return sortTasks(base, sortBy, timezone);
+    return {
+      overdueTasks: [],
+      filteredTasks: sortTasks(base, sortBy, timezone),
+    };
   }, [
+    showMobileOverdueSection,
     combinedTasks,
     sectionId,
     timezone,
-    statusFilter,
-    priorityFilter,
-    categoryFilter,
-    subjectFilter,
-    searchQuery,
+    activeTodayKey,
+    matchesActiveFilters,
     sortBy,
   ]);
 
@@ -320,8 +383,61 @@ export default function TaskListView({
         </div>
       </div>
 
+      {/* Mobile Today summary counters (pending incl. overdue vs separate today completion %) */}
+      {showMobileOverdueSection && todaySummary && (
+        <div className="grid grid-cols-3 gap-2">
+          <div className="rounded-xl border border-slate-200/80 bg-white px-3 py-2 dark:border-white/10 dark:bg-[#161920]">
+            <p className="text-[10px] font-medium uppercase tracking-wider text-slate-400">
+              Pending
+            </p>
+            <p className="mt-0.5 text-base font-bold tabular-nums text-slate-900 dark:text-slate-100">
+              {todaySummary.pendingWithOverdue}
+            </p>
+            <p className="text-[10px] text-slate-500 dark:text-slate-400">
+              Incl. overdue
+            </p>
+          </div>
+
+          <div
+            className={`rounded-xl border px-3 py-2 ${
+              todaySummary.overdueTasks.length > 0
+                ? "border-rose-500/30 bg-rose-500/5 dark:border-rose-500/30 dark:bg-rose-500/10"
+                : "border-slate-200/80 bg-white dark:border-white/10 dark:bg-[#161920]"
+            }`}
+          >
+            <p className="text-[10px] font-medium uppercase tracking-wider text-slate-400">
+              Overdue
+            </p>
+            <p
+              className={`mt-0.5 text-base font-bold tabular-nums ${
+                todaySummary.overdueTasks.length > 0
+                  ? "text-rose-600 dark:text-rose-400"
+                  : "text-slate-900 dark:text-slate-100"
+              }`}
+            >
+              {todaySummary.overdueTasks.length}
+            </p>
+            <p className="text-[10px] text-slate-500 dark:text-slate-400">
+              Needs action
+            </p>
+          </div>
+
+          <div className="rounded-xl border border-slate-200/80 bg-white px-3 py-2 dark:border-white/10 dark:bg-[#161920]">
+            <p className="text-[10px] font-medium uppercase tracking-wider text-slate-400">
+              Today
+            </p>
+            <p className="mt-0.5 text-base font-bold tabular-nums text-indigo-600 dark:text-indigo-400">
+              {todaySummary.todayProgress}%
+            </p>
+            <p className="text-[10px] text-slate-500 dark:text-slate-400 tabular-nums">
+              {todaySummary.todayCompleted}/{todaySummary.todayTotal} done
+            </p>
+          </div>
+        </div>
+      )}
+
       {/* Task list */}
-      {filteredTasks.length === 0 ? (
+      {overdueTasks.length === 0 && filteredTasks.length === 0 ? (
         <EmptyState
           icon={sectionId === "completed" ? CheckCircle2 : Inbox}
           title={
@@ -342,47 +458,136 @@ export default function TaskListView({
           onAction={hasActiveFilters ? resetFilters : onOpenNewTask}
         />
       ) : (
-        <div className="space-y-2.5">
-          {filteredTasks.map((task) => (
-            <TaskCard
-              key={task.id}
-              task={task}
-              category={task.categoryId ? categoryMap.get(task.categoryId) : null}
-              subject={task.subjectId ? subjectMap.get(task.subjectId) : null}
-              timezone={timezone}
-              isNew={task.id === recentlyAddedTaskId}
-              isExiting={task.id === exitingTaskId}
-              onToggleComplete={onToggleComplete}
-              onToggleSubtask={onToggleSubtask}
-              onEdit={onEditTask}
-              onDelete={onDeleteTask}
-            />
-          ))}
+        <div className="space-y-4">
+          {showMobileOverdueSection && overdueTasks.length > 0 && (
+            <section aria-label="Overdue Tasks" className="space-y-2.5">
+              <div className="flex items-center justify-between px-0.5">
+                <div className="flex items-center gap-2">
+                  <AlertCircle className="h-4 w-4 text-rose-500" />
+                  <h3 className="text-xs font-semibold uppercase tracking-wider text-rose-600 dark:text-rose-400">
+                    Overdue Tasks
+                  </h3>
+                  <span className="rounded-full bg-rose-500/15 px-2 py-0.5 text-[11px] font-semibold tabular-nums text-rose-600 dark:text-rose-300">
+                    {overdueTasks.length}
+                  </span>
+                </div>
+                <span className="text-[11px] text-slate-400">
+                  Priority &amp; oldest first
+                </span>
+              </div>
 
-          {sectionId === "completed" && userId && (hasMoreOlder || olderError) && (
-            <div className="flex flex-col items-center gap-2 pt-2">
-              {olderError && (
-                <p className="text-xs text-rose-500 dark:text-rose-400">
-                  {olderError}
-                </p>
-              )}
-              {hasMoreOlder && (
+              <div className="space-y-2.5">
+                {overdueTasks.map((task) => (
+                  <TaskCard
+                    key={task.id}
+                    task={task}
+                    category={
+                      task.categoryId ? categoryMap.get(task.categoryId) : null
+                    }
+                    subject={
+                      task.subjectId ? subjectMap.get(task.subjectId) : null
+                    }
+                    timezone={timezone}
+                    todayKey={activeTodayKey}
+                    showOverdueDays={true}
+                    isNew={task.id === recentlyAddedTaskId}
+                    isExiting={task.id === exitingTaskId}
+                    onToggleComplete={onToggleComplete}
+                    onToggleSubtask={onToggleSubtask}
+                    onEdit={onEditTask}
+                    onReschedule={onRescheduleTask}
+                    onDelete={onDeleteTask}
+                  />
+                ))}
+              </div>
+            </section>
+          )}
+
+          <section
+            aria-label={
+              showMobileOverdueSection ? "Today's Tasks" : undefined
+            }
+            className="space-y-2.5"
+          >
+            {showMobileOverdueSection && overdueTasks.length > 0 && (
+              <div className="flex items-center justify-between px-0.5 pt-1">
+                <div className="flex items-center gap-2">
+                  <Calendar className="h-4 w-4 text-indigo-500" />
+                  <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-300">
+                    Today&apos;s Tasks
+                  </h3>
+                  <span className="rounded-full bg-indigo-500/12 px-2 py-0.5 text-[11px] font-semibold tabular-nums text-indigo-600 dark:text-indigo-300">
+                    {filteredTasks.length}
+                  </span>
+                </div>
+              </div>
+            )}
+
+            {filteredTasks.length === 0 ? (
+              <div className="flex items-center justify-between rounded-2xl border border-dashed border-slate-200 bg-white/70 px-4 py-3 text-xs text-slate-500 dark:border-white/10 dark:bg-[#161920]/70 dark:text-slate-400">
+                <span>No tasks scheduled specifically for today.</span>
                 <button
                   type="button"
-                  onClick={handleLoadOlderCompleted}
-                  disabled={loadingOlder}
-                  className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-medium text-slate-700 transition hover:bg-slate-50 disabled:opacity-60 dark:border-white/10 dark:bg-[#161920] dark:text-slate-200 dark:hover:bg-white/5"
+                  onClick={onOpenNewTask}
+                  className="font-medium text-indigo-600 hover:underline dark:text-indigo-400"
                 >
-                  {loadingOlder && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                  <span>
-                    {loadingOlder
-                      ? "Loading older completed history..."
-                      : "Load older completed history"}
-                  </span>
+                  + Add for today
                 </button>
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                {filteredTasks.map((task) => (
+                  <TaskCard
+                    key={task.id}
+                    task={task}
+                    category={
+                      task.categoryId ? categoryMap.get(task.categoryId) : null
+                    }
+                    subject={
+                      task.subjectId ? subjectMap.get(task.subjectId) : null
+                    }
+                    timezone={timezone}
+                    todayKey={activeTodayKey}
+                    isNew={task.id === recentlyAddedTaskId}
+                    isExiting={task.id === exitingTaskId}
+                    onToggleComplete={onToggleComplete}
+                    onToggleSubtask={onToggleSubtask}
+                    onEdit={onEditTask}
+                    onDelete={onDeleteTask}
+                  />
+                ))}
+              </div>
+            )}
+
+            {sectionId === "completed" &&
+              userId &&
+              (hasMoreOlder || olderError) && (
+                <div className="flex flex-col items-center gap-2 pt-2">
+                  {olderError && (
+                    <p className="text-xs text-rose-500 dark:text-rose-400">
+                      {olderError}
+                    </p>
+                  )}
+                  {hasMoreOlder && (
+                    <button
+                      type="button"
+                      onClick={handleLoadOlderCompleted}
+                      disabled={loadingOlder}
+                      className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-medium text-slate-700 transition hover:bg-slate-50 disabled:opacity-60 dark:border-white/10 dark:bg-[#161920] dark:text-slate-200 dark:hover:bg-white/5"
+                    >
+                      {loadingOlder && (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      )}
+                      <span>
+                        {loadingOlder
+                          ? "Loading older completed history..."
+                          : "Load older completed history"}
+                      </span>
+                    </button>
+                  )}
+                </div>
               )}
-            </div>
-          )}
+          </section>
         </div>
       )}
     </div>

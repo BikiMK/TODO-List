@@ -8,6 +8,7 @@ import {
   getTaskDueDateKey,
   shiftDateKey,
 } from "./date.js";
+import { getTaskOriginalScheduledKey } from "./history.js";
 
 const PRIORITY_WEIGHT = {
   high: 3,
@@ -308,4 +309,83 @@ function getSortableMillis(val) {
   }
   const d = new Date(val);
   return Number.isNaN(d.getTime()) ? 0 : d.getTime();
+}
+
+/**
+ * Sort overdue incomplete tasks by priority (high -> medium -> low),
+ * then by original due date ascending (oldest overdue task first).
+ */
+export function sortOverdueTasks(tasks = [], timeZone = DEFAULT_TIMEZONE) {
+  const copy = [...tasks];
+  copy.sort((a, b) => {
+    const pDiff =
+      (PRIORITY_WEIGHT[b?.priority] || 0) -
+      (PRIORITY_WEIGHT[a?.priority] || 0);
+    if (pDiff !== 0) return pDiff;
+
+    const aOrig =
+      getTaskOriginalScheduledKey(a, timeZone) ||
+      getTaskDueDateKey(a?.dueDate, timeZone) ||
+      "9999-12-31";
+    const bOrig =
+      getTaskOriginalScheduledKey(b, timeZone) ||
+      getTaskDueDateKey(b?.dueDate, timeZone) ||
+      "9999-12-31";
+    if (aOrig !== bOrig) return aOrig.localeCompare(bOrig);
+
+    return getSortableMillis(b?.createdAt) - getSortableMillis(a?.createdAt);
+  });
+  return copy;
+}
+
+/**
+ * Partition tasks into overdue incomplete tasks and today's tasks,
+ * keeping today's completion percentage separate from overdue counts.
+ */
+export function partitionTodayAndOverdueTasks(
+  tasks = [],
+  timeZone = DEFAULT_TIMEZONE,
+  referenceTodayKey = null
+) {
+  const todayKey =
+    referenceTodayKey || getDateKeyInTimezone(new Date(), timeZone);
+  const overdueTasks = [];
+  const todayTasks = [];
+  let todayTotal = 0;
+  let todayCompleted = 0;
+  let todayPending = 0;
+
+  for (const task of tasks) {
+    if (!task || task.deletedAt || task.archivedAt) continue;
+    const { isToday, isOverdue } = classifyTaskSchedule(
+      task,
+      timeZone,
+      todayKey
+    );
+    if (isOverdue) {
+      overdueTasks.push(task);
+    } else if (isToday) {
+      todayTasks.push(task);
+      todayTotal += 1;
+      if (task.completed) {
+        todayCompleted += 1;
+      } else {
+        todayPending += 1;
+      }
+    }
+  }
+
+  const todayProgress =
+    todayTotal > 0 ? Math.round((todayCompleted / todayTotal) * 100) : 0;
+
+  return {
+    todayKey,
+    overdueTasks,
+    todayTasks,
+    todayTotal,
+    todayCompleted,
+    todayPending,
+    todayProgress,
+    pendingWithOverdue: todayPending + overdueTasks.length,
+  };
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import {
   Clock,
@@ -14,6 +14,7 @@ import {
   X,
 } from "lucide-react";
 import { useTheme } from "@/context/ThemeContext";
+import { useIsAndroid } from "@/hooks/useIsAndroid";
 import SyncIndicator from "@/components/ui/SyncIndicator";
 import { COMMON_TIMEZONES } from "@/utils/date";
 
@@ -34,25 +35,95 @@ export default function TopBar({
   onChangeTimezone,
 }) {
   const { theme, setTheme, resolvedTheme, cycleTheme } = useTheme();
-  const [profileOpen, setProfileOpen] = useState(false);
+  const isAndroid = useIsAndroid();
+  const [menuState, setMenuState] = useState("closed"); // "closed" | "open" | "closing"
   const menuRef = useRef(null);
+  const closeTimerRef = useRef(null);
+
+  const profileOpen = menuState === "open";
+  const profileVisible = menuState !== "closed";
+
+  const closeMenu = useCallback(() => {
+    if (closeTimerRef.current) {
+      clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+    const reducedMotion =
+      typeof window !== "undefined" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+    if (!isAndroid || reducedMotion) {
+      setMenuState("closed");
+      return;
+    }
+
+    setMenuState((prev) => {
+      if (prev === "closed") return "closed";
+      closeTimerRef.current = setTimeout(() => {
+        closeTimerRef.current = null;
+        setMenuState("closed");
+      }, 170);
+      return "closing";
+    });
+  }, [isAndroid]);
+
+  const toggleMenu = useCallback(() => {
+    if (menuState === "open") {
+      closeMenu();
+    } else {
+      if (closeTimerRef.current) {
+        clearTimeout(closeTimerRef.current);
+        closeTimerRef.current = null;
+      }
+      setMenuState("open");
+    }
+  }, [menuState, closeMenu]);
 
   useEffect(() => {
-    const handleOutside = (e) => {
-      if (menuRef.current && !menuRef.current.contains(e.target)) {
-        setProfileOpen(false);
+    return () => {
+      if (closeTimerRef.current) {
+        clearTimeout(closeTimerRef.current);
       }
     };
-    document.addEventListener("mousedown", handleOutside);
-    return () => document.removeEventListener("mousedown", handleOutside);
   }, []);
+
+  useEffect(() => {
+    if (!profileVisible) return;
+    const handleOutside = (e) => {
+      if (menuRef.current && !menuRef.current.contains(e.target)) {
+        closeMenu();
+      }
+    };
+    const handleEscape = (e) => {
+      if (e.key === "Escape") closeMenu();
+    };
+    document.addEventListener("mousedown", handleOutside);
+    document.addEventListener("keydown", handleEscape);
+    return () => {
+      document.removeEventListener("mousedown", handleOutside);
+      document.removeEventListener("keydown", handleEscape);
+    };
+  }, [profileVisible, closeMenu]);
 
   const initials = (user?.displayName || user?.email || "F")
     .slice(0, 2)
     .toUpperCase();
 
   return (
-    <header className="sticky top-0 z-30 flex h-14 shrink-0 items-center justify-between gap-2 border-b border-slate-200/80 bg-white/90 px-3 backdrop-blur-md dark:border-white/10 dark:bg-[#13161d]/90 sm:px-5">
+    <>
+      {isAndroid && profileVisible && (
+        <div
+          aria-hidden="true"
+          onClick={closeMenu}
+          className={`fixed inset-0 z-20 bg-slate-950/25 backdrop-blur-[1px] dark:bg-black/45 ${
+            menuState === "closing"
+              ? "android-profile-backdrop-out"
+              : "android-profile-backdrop-in"
+          }`}
+        />
+      )}
+
+      <header className="sticky top-0 z-30 flex h-14 shrink-0 items-center justify-between gap-2 border-b border-slate-200/80 bg-white/90 px-3 backdrop-blur-md dark:border-white/10 dark:bg-[#13161d]/90 sm:px-5">
       {/* Left: mobile menu + current view title */}
       <div className="flex min-w-0 items-center gap-2">
         <button
@@ -128,13 +199,15 @@ export default function TopBar({
         </button>
 
         {/* User profile dropdown */}
-        <div className="relative" ref={menuRef}>
+        <div className="relative z-40" ref={menuRef}>
           <button
             type="button"
-            onClick={() => setProfileOpen((prev) => !prev)}
+            onClick={toggleMenu}
             aria-label="Open user profile menu"
             aria-expanded={profileOpen}
-            className="flex h-9 items-center gap-2 rounded-xl border border-slate-200/80 p-1 pr-2 transition hover:bg-slate-100 dark:border-white/10 dark:hover:bg-white/10"
+            className={`flex h-9 items-center gap-2 rounded-xl border border-slate-200/80 p-1 pr-2 transition hover:bg-slate-100 dark:border-white/10 dark:hover:bg-white/10 ${
+              isAndroid ? "android-profile-trigger" : ""
+            }`}
           >
             {user?.photoURL ? (
               <Image
@@ -155,8 +228,16 @@ export default function TopBar({
             </span>
           </button>
 
-          {profileOpen && (
-            <div className="absolute right-0 mt-2 w-72 rounded-2xl border border-slate-200 bg-white p-3 shadow-xl dark:border-white/10 dark:bg-[#181c25]">
+          {profileVisible && (
+            <div
+              className={`absolute right-0 mt-2 w-72 origin-top-right rounded-2xl border border-slate-200 bg-white p-3 shadow-xl dark:border-white/10 dark:bg-[#181c25] ${
+                isAndroid
+                  ? menuState === "closing"
+                    ? "android-profile-menu-out"
+                    : "android-profile-menu-in"
+                  : ""
+              }`}
+            >
               {/* User info */}
               <div className="flex items-center gap-3 border-b border-slate-100 pb-3 dark:border-white/10">
                 {user?.photoURL ? (
@@ -200,7 +281,10 @@ export default function TopBar({
                       <button
                         key={opt.id}
                         type="button"
-                        onClick={() => setTheme(opt.id)}
+                        onClick={() => {
+                          setTheme(opt.id);
+                          if (isAndroid) closeMenu();
+                        }}
                         className={`flex items-center justify-center gap-1 rounded-lg py-1.5 text-xs font-medium transition ${
                           active
                             ? "bg-white text-slate-900 shadow-sm dark:bg-[#232834] dark:text-slate-100"
@@ -227,7 +311,10 @@ export default function TopBar({
                 <select
                   id="timezone-select"
                   value={timezone}
-                  onChange={(e) => onChangeTimezone(e.target.value)}
+                  onChange={(e) => {
+                    onChangeTimezone(e.target.value);
+                    if (isAndroid) closeMenu();
+                  }}
                   className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs text-slate-800 outline-none focus:border-indigo-500 dark:border-white/10 dark:bg-white/[0.04] dark:text-slate-200"
                 >
                   {COMMON_TIMEZONES.map((tz) => (
@@ -243,7 +330,7 @@ export default function TopBar({
                 <button
                   type="button"
                   onClick={() => {
-                    setProfileOpen(false);
+                    closeMenu();
                     onLogout();
                   }}
                   className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-xs font-medium text-rose-600 transition hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-500/10"
@@ -257,5 +344,6 @@ export default function TopBar({
         </div>
       </div>
     </header>
+    </>
   );
 }

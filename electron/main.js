@@ -17,6 +17,8 @@ const {
 } = require("electron");
 const { createTimerManager } = require("./timerManager");
 
+const APP_ID = "com.focusflow.widget";
+const PRODUCT_NAME = "FocusFlow Widget";
 const DEFAULT_WIDTH = 320;
 const DEFAULT_HEIGHT = 400;
 const MIN_WIDTH = 260;
@@ -788,12 +790,47 @@ function startExternalGoogleOAuth(clientId) {
   });
 }
 
+function resolveIconAssetPath(filename) {
+  const candidates = [];
+  if (app.isPackaged && process.resourcesPath) {
+    candidates.push(path.join(process.resourcesPath, "assets", filename));
+  }
+  candidates.push(path.join(__dirname, "assets", filename));
+  if (process.resourcesPath) {
+    candidates.push(path.join(process.resourcesPath, "assets", filename));
+  }
+  for (const candidate of candidates) {
+    if (candidate && fs.existsSync(candidate)) {
+      return candidate;
+    }
+  }
+  return path.join(__dirname, "assets", filename);
+}
+
+function getWindowIcon() {
+  const icoPath = resolveIconAssetPath("icon.ico");
+  if (fs.existsSync(icoPath)) {
+    const img = nativeImage.createFromPath(icoPath);
+    if (!img.isEmpty()) {
+      return { img, filePath: icoPath };
+    }
+  }
+  const pngPath = resolveIconAssetPath("tray.png");
+  if (fs.existsSync(pngPath)) {
+    const img = nativeImage.createFromPath(pngPath);
+    if (!img.isEmpty()) {
+      return { img, filePath: pngPath };
+    }
+  }
+  return { img: null, filePath: null };
+}
+
 function getTrayIcon() {
-  const pngPath = path.join(__dirname, "assets", "tray.png");
+  const pngPath = resolveIconAssetPath("tray.png");
   if (fs.existsSync(pngPath)) {
     return nativeImage.createFromPath(pngPath).resize({ width: 16, height: 16 });
   }
-  const icoPath = path.join(__dirname, "assets", "icon.ico");
+  const icoPath = resolveIconAssetPath("icon.ico");
   if (fs.existsSync(icoPath)) {
     return nativeImage.createFromPath(icoPath);
   }
@@ -816,7 +853,7 @@ async function createWidgetWindow() {
   const savedState = readWindowState();
   adaptiveTransparencyEnabled = savedState.adaptiveTransparency;
   inactiveOpacityValue = savedState.inactiveOpacity;
-  const iconPath = path.join(__dirname, "assets", "icon.ico");
+  const { img: windowIcon, filePath: windowIconPath } = getWindowIcon();
 
   mainWindow = new BrowserWindow({
     width: savedState.width,
@@ -830,7 +867,7 @@ async function createWidgetWindow() {
     roundedCorners: true,
     backgroundColor: "#0c0e14",
     alwaysOnTop: savedState.alwaysOnTop,
-    icon: fs.existsSync(iconPath) ? iconPath : undefined,
+    icon: windowIcon || (windowIconPath || undefined),
     webPreferences: {
       preload: path.join(__dirname, "preload.js"),
       contextIsolation: true,
@@ -840,6 +877,32 @@ async function createWidgetWindow() {
       backgroundThrottling: false,
     },
   });
+
+  if (process.platform === "win32") {
+    if (windowIcon && !windowIcon.isEmpty()) {
+      mainWindow.setIcon(windowIcon);
+    }
+    const shellIconPath =
+      windowIconPath && !windowIconPath.includes(".asar")
+        ? windowIconPath
+        : app.isPackaged
+          ? process.execPath
+          : windowIconPath;
+    if (typeof mainWindow.setAppDetails === "function") {
+      const appDetails = {
+        appId: APP_ID,
+        relaunchDisplayName: PRODUCT_NAME,
+      };
+      if (shellIconPath) {
+        appDetails.appIconPath = shellIconPath;
+        appDetails.appIconIndex = 0;
+      }
+      if (app.isPackaged) {
+        appDetails.relaunchCommand = `"${process.execPath}"`;
+      }
+      mainWindow.setAppDetails(appDetails);
+    }
+  }
 
   if (savedState.alwaysOnTop) {
     mainWindow.setAlwaysOnTop(true, "floating");
@@ -1117,6 +1180,10 @@ function initTimerManager() {
   timerManager.load();
 }
 
+if (process.platform === "win32") {
+  app.setAppUserModelId(APP_ID);
+}
+
 const gotSingleInstanceLock = app.requestSingleInstanceLock();
 
 if (!gotSingleInstanceLock) {
@@ -1127,7 +1194,9 @@ if (!gotSingleInstanceLock) {
   });
 
   app.whenReady().then(async () => {
-    app.setAppUserModelId("com.focusflow.widget");
+    if (process.platform === "win32") {
+      app.setAppUserModelId(APP_ID);
+    }
     initTimerManager();
     registerIpcHandlers();
     await createWidgetWindow();

@@ -19,7 +19,19 @@ async function main() {
   fs.copyFileSync(traySource, trayTarget);
   const icoBuffer = await pngToIco(pngSource);
   fs.writeFileSync(icoTarget, icoBuffer);
-  console.log("Generated:", icoTarget, "and", trayTarget);
+
+  const count = icoBuffer.readUInt16LE(4);
+  const sizes = [];
+  for (let i = 0; i < count; i += 1) {
+    const offset = 6 + i * 16;
+    const width = icoBuffer[offset] || 256;
+    const height = icoBuffer[offset + 1] || 256;
+    sizes.push(`${width}x${height}`);
+  }
+  if (!sizes.includes("256x256")) {
+    throw new Error(`Generated icon.ico is missing 256x256 entry (found: ${sizes.join(", ")})`);
+  }
+  console.log("Generated:", icoTarget, `(${sizes.join(", ")})`, "and", trayTarget);
 }
 
 main().catch((err) => {

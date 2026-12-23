@@ -179,7 +179,7 @@ This starts (or reuses) the Next.js dev server and opens the Electron widget win
 npm run desktop:build
 ```
 
-- Builds the static Next.js export (`out/`), generates Windows `.ico` / tray icons in `electron/assets/`, and packages an NSIS Windows installer inside **`dist-electron/`** (`dist-electron/FocusFlow Widget Setup 1.0.3.exe`).
+- Builds the static Next.js export (`out/`), generates Windows `.ico` / tray icons in `electron/assets/`, and packages an NSIS Windows installer inside **`dist-electron/`** (`dist-electron/FocusFlow Widget Setup 1.0.4.exe`).
 - The packaged application runs an embedded loopback static server for `out/` and works independently of `npm run dev`.
 
 ### Desktop Google OAuth Setup (Manual Step)

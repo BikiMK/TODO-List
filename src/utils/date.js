@@ -140,21 +140,56 @@ export function formatShortDateLabel(dateKey) {
 }
 
 /**
+ * Compute integer calendar days between a past dueDate (YYYY-MM-DD) and todayKey.
+ * Returns 0 if not overdue or invalid; otherwise >= 1.
+ */
+export function getOverdueDaysCount(
+  dueDate,
+  timeZone = DEFAULT_TIMEZONE,
+  referenceTodayKey = null
+) {
+  const dueKey = getTaskDueDateKey(dueDate, timeZone);
+  const todayKey =
+    referenceTodayKey || getDateKeyInTimezone(new Date(), timeZone);
+  if (!dueKey || !todayKey || dueKey >= todayKey) return 0;
+
+  const [dy, dm, dd] = dueKey.split("-").map(Number);
+  const [ty, tm, td] = todayKey.split("-").map(Number);
+  const dueUtc = Date.UTC(dy, dm - 1, dd);
+  const todayUtc = Date.UTC(ty, tm - 1, td);
+  return Math.max(0, Math.round((todayUtc - dueUtc) / 86400000));
+}
+
+/**
  * Determine whether a task is due today, upcoming, or overdue relative to `timeZone`.
  */
-export function classifyTaskSchedule(task, timeZone = DEFAULT_TIMEZONE) {
-  const todayKey = getDateKeyInTimezone(new Date(), timeZone);
+export function classifyTaskSchedule(
+  task,
+  timeZone = DEFAULT_TIMEZONE,
+  referenceTodayKey = null
+) {
+  const todayKey =
+    referenceTodayKey || getDateKeyInTimezone(new Date(), timeZone);
   const dueKey = getTaskDueDateKey(task?.dueDate, timeZone);
 
   if (!dueKey) {
-    return { dueKey: null, isToday: false, isUpcoming: false, isOverdue: false };
+    return {
+      dueKey: null,
+      isToday: false,
+      isUpcoming: false,
+      isOverdue: false,
+      overdueDays: 0,
+    };
   }
 
   const isOverdue = !task.completed && dueKey < todayKey;
   const isToday = dueKey === todayKey;
   const isUpcoming = !task.completed && dueKey > todayKey;
+  const overdueDays = isOverdue
+    ? getOverdueDaysCount(dueKey, timeZone, todayKey)
+    : 0;
 
-  return { dueKey, isToday, isUpcoming, isOverdue };
+  return { dueKey, isToday, isUpcoming, isOverdue, overdueDays };
 }
 
 export function formatRelativeTimestamp(value, timeZone = DEFAULT_TIMEZONE) {

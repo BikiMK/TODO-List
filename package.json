@@ -1,6 +1,6 @@
 {
   "name": "focusflow",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "private": true,
   "description": "FocusFlow — Cross-Platform To-Do List & Study Planner PWA",
   "author": "FocusFlow",
@@ -27,6 +27,12 @@
       "!node_modules/**/*",
       "!electron/dev-runner.js",
       "!electron/generate-icons.mjs"
+    ],
+    "extraResources": [
+      {
+        "from": "electron/assets",
+        "to": "assets"
+      }
     ],
     "win": {
       "target": [

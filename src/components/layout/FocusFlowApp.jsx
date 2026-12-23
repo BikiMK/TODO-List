@@ -9,6 +9,9 @@ import { useTasks } from "@/hooks/useTasks";
 import { useCategories } from "@/hooks/useCategories";
 import { useSubjects } from "@/hooks/useSubjects";
 import { useStudyGoals } from "@/hooks/useStudyGoals";
+import { useIsAndroid } from "@/hooks/useIsAndroid";
+import { useCurrentDateKey } from "@/hooks/useCurrentDateKey";
+import { useOverdueTasks } from "@/hooks/useOverdueTasks";
 import Sidebar from "./Sidebar";
 import TopBar from "./TopBar";
 import MobileBottomNav from "./MobileBottomNav";
@@ -162,6 +165,7 @@ export default function FocusFlowApp() {
   const [recentlyAddedTaskId, setRecentlyAddedTaskId] = useState(null);
   const [exitingTaskId, setExitingTaskId] = useState(null);
   const newTaskTimerRef = useRef(null);
+  const mainScrollRef = useRef(null);
 
   useEffect(() => {
     return () => {
@@ -178,10 +182,38 @@ export default function FocusFlowApp() {
   }, [authLoading, user, router]);
 
   const userId = user?.uid || null;
+  const isAndroid = useIsAndroid();
+
+  const handleSelectSection = useCallback(
+    (nextSection) => {
+      setActiveSection(nextSection);
+      if (isAndroid && mainScrollRef.current) {
+        mainScrollRef.current.scrollTop = 0;
+      }
+    },
+    [isAndroid]
+  );
+  const liveTodayKey = useCurrentDateKey(timezone);
   const tasksHook = useTasks(userId, setActionError, timezone);
+  const overdueHook = useOverdueTasks(userId, liveTodayKey, isAndroid);
   const categoriesHook = useCategories(userId, setActionError);
   const subjectsHook = useSubjects(userId, setActionError);
   const studyGoalsHook = useStudyGoals(userId, setActionError);
+
+  // Merge indexed overdue incomplete tasks for Android without duplicating tasksHook items
+  const activeWorkspaceTasks = useMemo(() => {
+    if (!isAndroid || overdueHook.overdueTasks.length === 0) {
+      return tasksHook.tasks;
+    }
+    const mergedMap = new Map();
+    for (const task of overdueHook.overdueTasks) {
+      mergedMap.set(task.id, task);
+    }
+    for (const task of tasksHook.tasks) {
+      mergedMap.set(task.id, task);
+    }
+    return Array.from(mergedMap.values());
+  }, [isAndroid, tasksHook.tasks, overdueHook.overdueTasks]);
 
   const hasPendingWrites =
     tasksHook.hasPendingWrites ||
@@ -295,10 +327,11 @@ export default function FocusFlowApp() {
     let pending = 0;
     let completed = 0;
 
-    for (const task of tasksHook.tasks) {
+    for (const task of activeWorkspaceTasks) {
       const { isToday, isUpcoming, isOverdue } = classifyTaskSchedule(
         task,
-        timezone
+        timezone,
+        liveTodayKey
       );
       if (task.completed) {
         completed += 1;
@@ -310,13 +343,12 @@ export default function FocusFlowApp() {
       if (isOverdue) overdue += 1;
     }
 
-    const todayKey = getDateKeyInTimezone(new Date(), timezone);
     const todaysGoals = studyGoalsHook.studyGoals.filter(
-      (g) => g.dateKey === todayKey
+      (g) => g.dateKey === liveTodayKey
     );
 
     return {
-      todayPending,
+      todayPending: isAndroid ? todayPending + overdue : todayPending,
       upcoming,
       overdue,
       pending,
@@ -325,10 +357,12 @@ export default function FocusFlowApp() {
       categories: categoriesHook.categories.length,
     };
   }, [
-    tasksHook.tasks,
+    activeWorkspaceTasks,
     studyGoalsHook.studyGoals,
     categoriesHook.categories.length,
     timezone,
+    liveTodayKey,
+    isAndroid,
   ]);
 
   const openNewTaskModal = ({
@@ -355,6 +389,28 @@ export default function FocusFlowApp() {
     setEditingTask(task);
     setTaskModalOpen(true);
   };
+
+  const { editTask } = tasksHook;
+  const handleRescheduleTask = useCallback(
+    async (task, nextDueDate) => {
+      if (!task?.id) return;
+      setActionError("");
+      await editTask(
+        task.id,
+        {
+          title: task.title,
+          description: task.description || "",
+          priority: task.priority || "medium",
+          categoryId: task.categoryId || null,
+          subjectId: task.subjectId || null,
+          dueDate: nextDueDate || null,
+          subtasks: Array.isArray(task.subtasks) ? task.subtasks : [],
+        },
+        task
+      );
+    },
+    [editTask]
+  );
 
   const handleSaveTask = async (data) => {
     setActionError("");
@@ -440,39 +496,52 @@ export default function FocusFlowApp() {
   const currentMeta = SECTION_META[activeSection] || SECTION_META.today;
 
   return (
-    <div className="android-app-shell flex min-h-screen bg-[#f8fafc] text-slate-900 dark:bg-[#0f1115] dark:text-slate-100">
-      <Sidebar
-        activeSection={activeSection}
-        onSelectSection={setActiveSection}
-        counts={counts}
-        subjects={subjectsHook.subjects}
-        selectedSubjectFilter={selectedSubjectFilter}
-        onSelectSubjectFilter={setSelectedSubjectFilter}
-        collapsed={sidebarCollapsed}
-        onToggleCollapse={() => setSidebarCollapsed((p) => !p)}
-        mobileOpen={mobileMenuOpen}
-        onCloseMobile={() => setMobileMenuOpen(false)}
-      />
-
-      <div className="flex min-w-0 flex-1 flex-col">
-        <TopBar
-          sectionTitle={currentMeta.title}
-          searchQuery={searchQuery}
-          onSearchChange={setSearchQuery}
-          onOpenNewTask={() => openNewTaskModal()}
-          onOpenMobileMenu={() => setMobileMenuOpen(true)}
-          user={user}
-          onLogout={logout}
-          isOnline={isOnline}
-          hasPendingWrites={hasPendingWrites}
-          fromCache={fromCache}
-          syncState={syncState}
-          syncDetail={syncDetail}
-          timezone={timezone}
-          onChangeTimezone={setTimezone}
+    <>
+      <div
+        className={`android-app-shell flex bg-[#f8fafc] text-slate-900 dark:bg-[#0f1115] dark:text-slate-100 ${
+          isAndroid ? "android-shell-viewport" : "min-h-screen"
+        }`}
+      >
+        <Sidebar
+          activeSection={activeSection}
+          onSelectSection={handleSelectSection}
+          counts={counts}
+          subjects={subjectsHook.subjects}
+          selectedSubjectFilter={selectedSubjectFilter}
+          onSelectSubjectFilter={setSelectedSubjectFilter}
+          collapsed={sidebarCollapsed}
+          onToggleCollapse={() => setSidebarCollapsed((p) => !p)}
+          mobileOpen={mobileMenuOpen}
+          onCloseMobile={() => setMobileMenuOpen(false)}
         />
 
-        <main className="mx-auto w-full max-w-6xl flex-1 px-3 py-5 pb-24 sm:px-6 md:pb-8">
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+          <TopBar
+            sectionTitle={currentMeta.title}
+            searchQuery={searchQuery}
+            onSearchChange={setSearchQuery}
+            onOpenNewTask={() => openNewTaskModal()}
+            onOpenMobileMenu={() => setMobileMenuOpen(true)}
+            user={user}
+            onLogout={logout}
+            isOnline={isOnline}
+            hasPendingWrites={hasPendingWrites}
+            fromCache={fromCache}
+            syncState={syncState}
+            syncDetail={syncDetail}
+            timezone={timezone}
+            onChangeTimezone={setTimezone}
+          />
+
+          <main
+            ref={mainScrollRef}
+            className={`min-h-0 flex-1 ${isAndroid ? "android-main-scroll" : ""}`}
+          >
+            <div
+              className={`mx-auto w-full max-w-6xl px-3 py-5 sm:px-6 ${
+                isAndroid ? "android-auth-enter" : "pb-24 md:pb-8"
+              }`}
+            >
           <InstallPromptBanner />
 
           {(listenerError || (anyTimedOut && isOnline) || actionError) && (
@@ -537,7 +606,7 @@ export default function FocusFlowApp() {
               />
             ) : (
               <DashboardView
-                tasks={tasksHook.tasks}
+                tasks={activeWorkspaceTasks}
                 categories={categoriesHook.categories}
                 subjects={subjectsHook.subjects}
                 studyGoals={studyGoalsHook.studyGoals}
@@ -555,7 +624,7 @@ export default function FocusFlowApp() {
                     dueDate: getDateKeyInTimezone(new Date(), timezone),
                   })
                 }
-                onNavigateSection={setActiveSection}
+                onNavigateSection={handleSelectSection}
               />
             )
           ) : activeSection === "calendar" ? (
@@ -684,9 +753,11 @@ export default function FocusFlowApp() {
             <TaskListView
               sectionId={activeSection}
               userId={userId}
+              isAndroid={isAndroid}
+              todayKey={liveTodayKey}
               title={currentMeta.title}
               subtitle={currentMeta.subtitle}
-              tasks={tasksHook.tasks}
+              tasks={activeWorkspaceTasks}
               categories={categoriesHook.categories}
               subjects={subjectsHook.subjects}
               searchQuery={searchQuery}
@@ -697,20 +768,24 @@ export default function FocusFlowApp() {
               onToggleComplete={tasksHook.toggleComplete}
               onToggleSubtask={tasksHook.toggleSubtask}
               onEditTask={openEditTaskModal}
+              onRescheduleTask={handleRescheduleTask}
               onDeleteTask={(task) =>
                 setConfirmTarget({ type: "task", item: task })
               }
               onOpenNewTask={() => openNewTaskModal()}
             />
           )}
-          </div>
-        </main>
+            </div>
+            </div>
+          </main>
+        </div>
       </div>
 
       <MobileBottomNav
         activeSection={activeSection}
-        onSelectSection={setActiveSection}
+        onSelectSection={handleSelectSection}
         onOpenNewTask={() => openNewTaskModal()}
+        todayPendingCount={isAndroid ? counts.todayPending : 0}
       />
 
       <TaskModal
@@ -765,6 +840,6 @@ export default function FocusFlowApp() {
             : ""
         }
       />
-    </div>
+    </>
   );
 }
