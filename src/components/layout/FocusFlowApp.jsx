@@ -57,6 +57,10 @@ const SECTION_META = {
     subtitle: "Archive of finished tasks across your workspace.",
   },
   study: { title: "Study Goals" },
+  studyTracker: {
+    title: "Study Tracker",
+    subtitle: "Track customizable exam subjects, topics, and books.",
+  },
   categories: { title: "Categories" },
 };
 
@@ -83,6 +87,14 @@ const CalendarView = dynamic(
 
 const StatisticsView = dynamic(
   () => import("@/components/statistics/StatisticsView"),
+  {
+    ssr: false,
+    loading: () => <SectionLoadingSkeleton />,
+  }
+);
+
+const StudyTrackerView = dynamic(
+  () => import("@/components/tracker/StudyTrackerView"),
   {
     ssr: false,
     loading: () => <SectionLoadingSkeleton />,
@@ -702,6 +714,11 @@ export default function FocusFlowApp() {
               categories={categoriesHook.categories}
               subjects={subjectsHook.subjects}
               timezone={timezone}
+              refreshTrigger={pullRefreshNonce}
+            />
+          ) : activeSection === "studyTracker" && isAndroid ? (
+            <StudyTrackerView
+              userId={userId}
               refreshTrigger={pullRefreshNonce}
             />
           ) : activeSection === "study" ? (

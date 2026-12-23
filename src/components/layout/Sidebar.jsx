@@ -3,6 +3,7 @@
 import {
   AlertCircle,
   BarChart3,
+  BookMarked,
   BookOpen,
   Calendar,
   CalendarClock,
@@ -16,6 +17,8 @@ import {
   LayoutDashboard,
   X,
 } from "lucide-react";
+import { NAV_SECTIONS } from "@/lib/constants";
+import { useIsAndroid } from "@/hooks/useIsAndroid";
 
 const SECTION_ICONS = {
   dashboard: LayoutDashboard,
@@ -27,6 +30,7 @@ const SECTION_ICONS = {
   overdue: AlertCircle,
   completed: CheckCircle2,
   study: GraduationCap,
+  studyTracker: BookMarked,
   categories: FolderKanban,
 };
 
@@ -42,23 +46,25 @@ export default function Sidebar({
   mobileOpen,
   onCloseMobile,
 }) {
-  const navItems = [
-    { id: "dashboard", label: "Dashboard" },
-    { id: "today", label: "Today", count: counts.todayPending },
-    { id: "calendar", label: "Calendar" },
-    { id: "statistics", label: "Statistics" },
-    { id: "upcoming", label: "Upcoming", count: counts.upcoming },
-    { id: "all", label: "All Tasks", count: counts.pending },
-    {
-      id: "overdue",
-      label: "Overdue",
-      count: counts.overdue,
-      alert: counts.overdue > 0,
-    },
-    { id: "completed", label: "Completed", count: counts.completed },
-    { id: "study", label: "Study Goals", count: counts.studyGoalsPending },
-    { id: "categories", label: "Categories", count: counts.categories },
-  ];
+  const isAndroid = useIsAndroid();
+
+  const countBySection = {
+    today: counts.todayPending,
+    upcoming: counts.upcoming,
+    all: counts.pending,
+    overdue: counts.overdue,
+    completed: counts.completed,
+    study: counts.studyGoalsPending,
+    categories: counts.categories,
+  };
+
+  const navItems = NAV_SECTIONS.filter(
+    (item) => !item.androidOnly || isAndroid
+  ).map((item) => ({
+    ...item,
+    count: countBySection[item.id],
+    alert: item.id === "overdue" && counts.overdue > 0,
+  }));
 
   const handleNavClick = (id) => {
     onSelectSection(id);

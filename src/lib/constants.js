@@ -42,5 +42,6 @@ export const NAV_SECTIONS = [
   { id: "overdue", label: "Overdue" },
   { id: "completed", label: "Completed" },
   { id: "study", label: "Study Goals" },
+  { id: "studyTracker", label: "Study Tracker", androidOnly: true },
   { id: "categories", label: "Categories" },
 ];

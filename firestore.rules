@@ -106,6 +106,68 @@ service cloud.firestore {
         && (!('topics' in data) || (data.topics is list && data.topics.size() <= 100));
     }
 
+    function isNonNegInt(val, max) {
+      return val is int && val >= 0 && val <= max;
+    }
+
+    function isValidTrackerSubject(data) {
+      return data.keys().hasAll(['name', 'order', 'archived'])
+        && data.keys().hasOnly(['name', 'order', 'archived', 'createdAt', 'updatedAt'])
+        && data.name is string
+        && data.name.size() > 0
+        && data.name.size() <= 100
+        && isNonNegInt(data.order, 99999)
+        && data.archived is bool;
+    }
+
+    function isValidTrackerTopic(data) {
+      return data.keys().hasAll(['subjectId', 'title', 'lecturesCompleted', 'lecturesTotal', 'sectionalTests', 'dpps', 'completed', 'order', 'archived'])
+        && data.keys().hasOnly(['subjectId', 'title', 'lecturesCompleted', 'lecturesTotal', 'sectionalTests', 'dpps', 'completed', 'notes', 'order', 'archived', 'createdAt', 'updatedAt'])
+        && data.subjectId is string
+        && data.subjectId.size() > 0
+        && data.subjectId.size() <= 100
+        && data.title is string
+        && data.title.size() > 0
+        && data.title.size() <= 150
+        && isNonNegInt(data.lecturesTotal, 9999)
+        && isNonNegInt(data.lecturesCompleted, 9999)
+        && data.lecturesCompleted <= data.lecturesTotal
+        && isNonNegInt(data.sectionalTests, 99999)
+        && isNonNegInt(data.dpps, 99999)
+        && data.completed is bool
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 2000))
+        && isNonNegInt(data.order, 99999)
+        && data.archived is bool;
+    }
+
+    function isValidTrackerBook(data) {
+      return data.keys().hasAll(['title', 'order', 'archived'])
+        && data.keys().hasOnly(['title', 'author', 'order', 'archived', 'createdAt', 'updatedAt'])
+        && data.title is string
+        && data.title.size() > 0
+        && data.title.size() <= 200
+        && (!('author' in data) || (data.author is string && data.author.size() <= 120))
+        && isNonNegInt(data.order, 99999)
+        && data.archived is bool;
+    }
+
+    function isValidTrackerChapter(data) {
+      return data.keys().hasAll(['bookId', 'title', 'completed', 'revised', 'order', 'archived'])
+        && data.keys().hasOnly(['bookId', 'parentChapterId', 'title', 'completed', 'revised', 'notes', 'order', 'archived', 'createdAt', 'updatedAt'])
+        && data.bookId is string
+        && data.bookId.size() > 0
+        && data.bookId.size() <= 100
+        && (!('parentChapterId' in data) || data.parentChapterId == null || (data.parentChapterId is string && data.parentChapterId.size() > 0 && data.parentChapterId.size() <= 100))
+        && data.title is string
+        && data.title.size() > 0
+        && data.title.size() <= 200
+        && data.completed is bool
+        && data.revised is bool
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 2000))
+        && isNonNegInt(data.order, 99999)
+        && data.archived is bool;
+    }
+
     match /users/{userId} {
       allow read, write: if false;
 
@@ -161,6 +223,26 @@ service cloud.firestore {
       match /studyChapters/{chapterId} {
         allow read, delete: if isOwner(userId);
         allow create, update: if isOwner(userId) && isValidStudyChapter(request.resource.data);
+      }
+
+      match /trackerSubjects/{subjectId} {
+        allow read, delete: if isOwner(userId);
+        allow create, update: if isOwner(userId) && isValidTrackerSubject(request.resource.data);
+      }
+
+      match /trackerTopics/{topicId} {
+        allow read, delete: if isOwner(userId);
+        allow create, update: if isOwner(userId) && isValidTrackerTopic(request.resource.data);
+      }
+
+      match /trackerBooks/{bookId} {
+        allow read, delete: if isOwner(userId);
+        allow create, update: if isOwner(userId) && isValidTrackerBook(request.resource.data);
+      }
+
+      match /trackerChapters/{chapterId} {
+        allow read, delete: if isOwner(userId);
+        allow create, update: if isOwner(userId) && isValidTrackerChapter(request.resource.data);
       }
     }
 
