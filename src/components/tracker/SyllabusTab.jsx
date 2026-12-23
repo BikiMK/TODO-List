@@ -2,7 +2,6 @@
 
 import { useMemo, useState } from "react";
 import {
-  Archive,
   ArrowDown,
   ArrowUp,
   Check,
@@ -14,6 +13,7 @@ import {
   Minus,
   MoreVertical,
   Plus,
+  Trash2,
 } from "lucide-react";
 import TrackerDialog from "./TrackerDialog";
 import EmptyState from "@/components/ui/EmptyState";
@@ -255,6 +255,7 @@ function SubjectTopicsPanel({ userId, subject, refreshTrigger, onError }) {
   const [topicModal, setTopicModal] = useState(null); // null | { mode: "create" } | { mode: "edit", topic }
   const [openMenuId, setOpenMenuId] = useState(null);
   const [expandedNotesId, setExpandedNotesId] = useState(null);
+  const [deleteTarget, setDeleteTarget] = useState(null);
 
   const lectureStats = useMemo(() => computeLectureProgress(topics), [topics]);
   const topicStats = useMemo(() => computeTopicCompletion(topics), [topics]);
@@ -452,16 +453,12 @@ function SubjectTopicsPanel({ userId, subject, refreshTrigger, onError }) {
                           type="button"
                           onClick={() => {
                             setOpenMenuId(null);
-                            runAction(() =>
-                              updateTrackerTopic(userId, topic.id, {
-                                archived: true,
-                              })
-                            );
+                            setDeleteTarget(topic);
                           }}
                           className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs text-rose-600 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-500/10"
                         >
-                          <Archive className="h-3.5 w-3.5" />
-                          <span>Archive</span>
+                          <Trash2 className="h-3.5 w-3.5" />
+                          <span>Delete</span>
                         </button>
                       </div>
                     )}
@@ -571,6 +568,47 @@ function SubjectTopicsPanel({ userId, subject, refreshTrigger, onError }) {
           onSave={handleSaveTopic}
         />
       )}
+
+      {deleteTarget && (
+        <TrackerDialog
+          open
+          onClose={() => setDeleteTarget(null)}
+          title="Delete Topic"
+          footer={
+            <>
+              <button
+                type="button"
+                onClick={() => setDeleteTarget(null)}
+                className="flex-1 rounded-xl border border-slate-200 px-3 py-2 text-xs font-medium text-slate-600 dark:border-white/10 dark:text-slate-300"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const target = deleteTarget;
+                  setDeleteTarget(null);
+                  runAction(() =>
+                    updateTrackerTopic(userId, target.id, { archived: true })
+                  );
+                }}
+                className="flex-1 rounded-xl bg-rose-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-rose-700"
+              >
+                Delete
+              </button>
+            </>
+          }
+        >
+          <p className="text-sm text-slate-600 dark:text-slate-300">
+            Delete{" "}
+            <span className="font-semibold text-slate-900 dark:text-slate-100">
+              {deleteTarget.title}
+            </span>
+            ? It will be removed from your active list and excluded from progress
+            counts.
+          </p>
+        </TrackerDialog>
+      )}
     </div>
   );
 }
@@ -581,6 +619,7 @@ export default function SyllabusTab({ userId, refreshTrigger = 0 }) {
   const [expandedIds, setExpandedIds] = useState({});
   const [subjectModal, setSubjectModal] = useState(null); // null | { mode: "create" } | { mode: "edit", subject }
   const [menuSubjectId, setMenuSubjectId] = useState(null);
+  const [deleteSubjectTarget, setDeleteSubjectTarget] = useState(null);
   const [actionError, setActionError] = useState("");
 
   const runAction = async (fn) => {
@@ -730,20 +769,12 @@ export default function SyllabusTab({ userId, refreshTrigger = 0 }) {
                           type="button"
                           onClick={() => {
                             setMenuSubjectId(null);
-                            setExpandedIds((prev) => ({
-                              ...prev,
-                              [subject.id]: false,
-                            }));
-                            runAction(() =>
-                              updateTrackerSubject(userId, subject.id, {
-                                archived: true,
-                              })
-                            );
+                            setDeleteSubjectTarget(subject);
                           }}
                           className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs text-rose-600 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-500/10"
                         >
-                          <Archive className="h-3.5 w-3.5" />
-                          <span>Archive</span>
+                          <Trash2 className="h-3.5 w-3.5" />
+                          <span>Delete</span>
                         </button>
                       </div>
                     )}
@@ -773,6 +804,51 @@ export default function SyllabusTab({ userId, refreshTrigger = 0 }) {
           onClose={() => setSubjectModal(null)}
           onSave={handleSaveSubject}
         />
+      )}
+
+      {deleteSubjectTarget && (
+        <TrackerDialog
+          open
+          onClose={() => setDeleteSubjectTarget(null)}
+          title="Delete Subject"
+          footer={
+            <>
+              <button
+                type="button"
+                onClick={() => setDeleteSubjectTarget(null)}
+                className="flex-1 rounded-xl border border-slate-200 px-3 py-2 text-xs font-medium text-slate-600 dark:border-white/10 dark:text-slate-300"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const target = deleteSubjectTarget;
+                  setDeleteSubjectTarget(null);
+                  setExpandedIds((prev) => ({
+                    ...prev,
+                    [target.id]: false,
+                  }));
+                  runAction(() =>
+                    updateTrackerSubject(userId, target.id, { archived: true })
+                  );
+                }}
+                className="flex-1 rounded-xl bg-rose-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-rose-700"
+              >
+                Delete
+              </button>
+            </>
+          }
+        >
+          <p className="text-sm text-slate-600 dark:text-slate-300">
+            Delete{" "}
+            <span className="font-semibold text-slate-900 dark:text-slate-100">
+              {deleteSubjectTarget.name}
+            </span>
+            ? All associated topics under this subject will also disappear from
+            your active list and progress counts.
+          </p>
+        </TrackerDialog>
       )}
     </div>
   );

@@ -2,7 +2,6 @@
 
 import { useMemo, useState } from "react";
 import {
-  Archive,
   ArrowDown,
   ArrowUp,
   BookMarked,
@@ -15,8 +14,10 @@ import {
   MoreVertical,
   Plus,
   RotateCcw,
+  Trash2,
 } from "lucide-react";
 import Modal from "@/components/ui/Modal";
+import TrackerDialog from "./TrackerDialog";
 import EmptyState from "@/components/ui/EmptyState";
 import {
   TRACKER_COLLECTIONS,
@@ -251,6 +252,7 @@ function BookChaptersPanel({ userId, book, refreshTrigger, onError }) {
   const [bulkOpen, setBulkOpen] = useState(false);
   const [openMenuId, setOpenMenuId] = useState(null);
   const [expandedNotesId, setExpandedNotesId] = useState(null);
+  const [deleteChapterTarget, setDeleteChapterTarget] = useState(null);
 
   const progress = useMemo(() => computeBookProgress(chapters), [chapters]);
 
@@ -448,14 +450,12 @@ function BookChaptersPanel({ userId, book, refreshTrigger, onError }) {
                   type="button"
                   onClick={() => {
                     setOpenMenuId(null);
-                    runAction(() =>
-                      updateTrackerChapter(userId, chap.id, { archived: true })
-                    );
+                    setDeleteChapterTarget(chap);
                   }}
                   className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs text-rose-600 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-500/10"
                 >
-                  <Archive className="h-3.5 w-3.5" />
-                  <span>Archive</span>
+                  <Trash2 className="h-3.5 w-3.5" />
+                  <span>Delete</span>
                 </button>
               </div>
             )}
@@ -569,6 +569,51 @@ function BookChaptersPanel({ userId, book, refreshTrigger, onError }) {
           )
         }
       />
+
+      {deleteChapterTarget && (
+        <TrackerDialog
+          open
+          onClose={() => setDeleteChapterTarget(null)}
+          title={
+            deleteChapterTarget.parentChapterId
+              ? "Delete Subtopic"
+              : "Delete Chapter"
+          }
+          footer={
+            <>
+              <button
+                type="button"
+                onClick={() => setDeleteChapterTarget(null)}
+                className="flex-1 rounded-xl border border-slate-200 px-3 py-2 text-xs font-medium text-slate-600 dark:border-white/10 dark:text-slate-300"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const target = deleteChapterTarget;
+                  setDeleteChapterTarget(null);
+                  runAction(() =>
+                    updateTrackerChapter(userId, target.id, { archived: true })
+                  );
+                }}
+                className="flex-1 rounded-xl bg-rose-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-rose-700"
+              >
+                Delete
+              </button>
+            </>
+          }
+        >
+          <p className="text-sm text-slate-600 dark:text-slate-300">
+            Delete{" "}
+            <span className="font-semibold text-slate-900 dark:text-slate-100">
+              {deleteChapterTarget.title}
+            </span>
+            ? It will be removed from your active list and excluded from progress
+            counts.
+          </p>
+        </TrackerDialog>
+      )}
     </div>
   );
 }
@@ -579,6 +624,7 @@ export default function MyBooksTab({ userId, refreshTrigger = 0 }) {
   const [openBookId, setOpenBookId] = useState(null);
   const [bookModal, setBookModal] = useState(null);
   const [menuBookId, setMenuBookId] = useState(null);
+  const [deleteBookTarget, setDeleteBookTarget] = useState(null);
   const [actionError, setActionError] = useState("");
 
   const runAction = async (fn) => {
@@ -701,17 +747,12 @@ export default function MyBooksTab({ userId, refreshTrigger = 0 }) {
                           type="button"
                           onClick={() => {
                             setMenuBookId(null);
-                            if (openBookId === book.id) setOpenBookId(null);
-                            runAction(() =>
-                              updateTrackerBook(userId, book.id, {
-                                archived: true,
-                              })
-                            );
+                            setDeleteBookTarget(book);
                           }}
                           className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs text-rose-600 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-500/10"
                         >
-                          <Archive className="h-3.5 w-3.5" />
-                          <span>Archive</span>
+                          <Trash2 className="h-3.5 w-3.5" />
+                          <span>Delete</span>
                         </button>
                       </div>
                     )}
@@ -739,6 +780,48 @@ export default function MyBooksTab({ userId, refreshTrigger = 0 }) {
           onClose={() => setBookModal(null)}
           onSave={handleSaveBook}
         />
+      )}
+
+      {deleteBookTarget && (
+        <TrackerDialog
+          open
+          onClose={() => setDeleteBookTarget(null)}
+          title="Delete Book"
+          footer={
+            <>
+              <button
+                type="button"
+                onClick={() => setDeleteBookTarget(null)}
+                className="flex-1 rounded-xl border border-slate-200 px-3 py-2 text-xs font-medium text-slate-600 dark:border-white/10 dark:text-slate-300"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const target = deleteBookTarget;
+                  setDeleteBookTarget(null);
+                  if (openBookId === target.id) setOpenBookId(null);
+                  runAction(() =>
+                    updateTrackerBook(userId, target.id, { archived: true })
+                  );
+                }}
+                className="flex-1 rounded-xl bg-rose-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-rose-700"
+              >
+                Delete
+              </button>
+            </>
+          }
+        >
+          <p className="text-sm text-slate-600 dark:text-slate-300">
+            Delete{" "}
+            <span className="font-semibold text-slate-900 dark:text-slate-100">
+              {deleteBookTarget.title}
+            </span>
+            ? All associated chapters and subtopics under this book will also
+            disappear from your active list and progress counts.
+          </p>
+        </TrackerDialog>
       )}
     </div>
   );
