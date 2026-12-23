@@ -472,7 +472,7 @@ function SubjectTopicsPanel({ userId, subject, refreshTrigger, onError }) {
                 )}
 
                 {/* Strictly 3 default counters: Lectures, Sectional Tests, DPP */}
-                <div className="mt-2.5 grid grid-cols-3 gap-1.5">
+                <div className="mt-2.5 grid grid-cols-3 items-stretch gap-2">
                   {[
                     {
                       field: "lecturesCompleted",
@@ -498,12 +498,21 @@ function SubjectTopicsPanel({ userId, subject, refreshTrigger, onError }) {
                   ].map((counter) => (
                     <div
                       key={counter.field}
-                      className="rounded-lg border border-slate-200/70 bg-slate-50/70 px-1.5 py-1.5 dark:border-white/[0.07] dark:bg-white/[0.03]"
+                      className="flex h-full flex-col justify-between rounded-xl border border-slate-200/70 bg-slate-50/70 p-2 dark:border-white/[0.07] dark:bg-white/[0.03]"
                     >
-                      <span className="block truncate text-[10px] font-medium text-slate-500 dark:text-slate-400">
+                      <span className="block text-center text-[10px] font-medium leading-tight text-slate-500 dark:text-slate-400">
                         {counter.label}
                       </span>
-                      <div className="mt-1 flex items-center justify-between gap-0.5">
+
+                      <button
+                        type="button"
+                        onClick={() => setTopicModal({ mode: "edit", topic })}
+                        className="my-1.5 flex w-full items-center justify-center whitespace-nowrap rounded-lg py-0.5 text-center text-sm font-bold leading-tight tabular-nums text-slate-900 transition hover:bg-slate-200/60 dark:text-slate-100 dark:hover:bg-white/10"
+                      >
+                        {counter.value}
+                      </button>
+
+                      <div className="flex items-center gap-1.5">
                         <button
                           type="button"
                           disabled={counter.atMin}
@@ -518,18 +527,9 @@ function SubjectTopicsPanel({ userId, subject, refreshTrigger, onError }) {
                             )
                           }
                           aria-label={`Decrease ${counter.label}`}
-                          className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-slate-200 bg-white text-slate-600 active:scale-95 disabled:opacity-35 dark:border-white/10 dark:bg-[#1a1e28] dark:text-slate-300"
+                          className="flex h-8 flex-1 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition active:scale-95 disabled:opacity-35 dark:border-white/10 dark:bg-[#1a1e28] dark:text-slate-300"
                         >
-                          <Minus className="h-3 w-3" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setTopicModal({ mode: "edit", topic })
-                          }
-                          className="min-w-0 truncate px-0.5 text-[11px] font-semibold tabular-nums text-slate-800 dark:text-slate-100"
-                        >
-                          {counter.value}
+                          <Minus className="h-3.5 w-3.5" />
                         </button>
                         <button
                           type="button"
@@ -545,9 +545,9 @@ function SubjectTopicsPanel({ userId, subject, refreshTrigger, onError }) {
                             )
                           }
                           aria-label={`Increase ${counter.label}`}
-                          className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-slate-200 bg-white text-slate-600 active:scale-95 disabled:opacity-35 dark:border-white/10 dark:bg-[#1a1e28] dark:text-slate-300"
+                          className="flex h-8 flex-1 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition active:scale-95 disabled:opacity-35 dark:border-white/10 dark:bg-[#1a1e28] dark:text-slate-300"
                         >
-                          <Plus className="h-3 w-3" />
+                          <Plus className="h-3.5 w-3.5" />
                         </button>
                       </div>
                     </div>
