@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity,
   AlertCircle,
@@ -92,6 +92,7 @@ export default function StatisticsView({
   categories = [],
   subjects = [],
   timezone = DEFAULT_TIMEZONE,
+  refreshTrigger = 0,
 }) {
   const { resolvedTheme } = useTheme();
   const isDark = resolvedTheme === "dark";
@@ -202,6 +203,15 @@ export default function StatisticsView({
     liveTasks,
     includeDailyStats: periodType === "yearly",
   });
+
+  const lastRefreshRef = useRef(refreshTrigger);
+  const { refresh: refreshHistory } = history;
+  useEffect(() => {
+    if (refreshTrigger > lastRefreshRef.current) {
+      lastRefreshRef.current = refreshTrigger;
+      refreshHistory();
+    }
+  }, [refreshTrigger, refreshHistory]);
 
   const stats = useMemo(
     () =>

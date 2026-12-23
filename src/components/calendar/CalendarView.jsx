@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
   Archive,
@@ -93,6 +93,7 @@ export default function CalendarView({
   onUnarchiveTask,
   onDeleteTask,
   onOpenNewTaskForDate,
+  refreshTrigger = 0,
 }) {
   const todayKey = getDateKeyInTimezone(new Date(), timezone);
   const [todayYear, todayMonth] = todayKey.split("-").map(Number);
@@ -140,6 +141,15 @@ export default function CalendarView({
     liveTasks,
     includeDailyStats: false,
   });
+
+  const lastRefreshRef = useRef(refreshTrigger);
+  const { refresh: refreshHistory } = history;
+  useEffect(() => {
+    if (refreshTrigger > lastRefreshRef.current) {
+      lastRefreshRef.current = refreshTrigger;
+      refreshHistory();
+    }
+  }, [refreshTrigger, refreshHistory]);
 
   const visibleDayKeys = useMemo(
     () => enumerateDateKeys(activeRange.startKey, activeRange.endKey, 35),

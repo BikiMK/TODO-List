@@ -41,24 +41,19 @@ body {
   padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
 }
 
-/* Android-only fixed shell & inner scroll viewport */
+/* Android-only document scroll compatibility with fixed bottom navigation */
 html[data-android="true"],
 html[data-android="true"] body {
-  height: 100%;
-  overflow: hidden;
+  overscroll-behavior-y: contain;
+  overflow-x: clip;
 }
 
 html[data-android="true"] .android-shell-viewport {
-  height: 100vh;
-  height: 100dvh;
-  max-height: 100dvh;
-  overflow: hidden;
+  min-height: 100vh;
+  min-height: 100dvh;
 }
 
 html[data-android="true"] .android-main-scroll {
-  overflow-y: auto;
-  overscroll-behavior-y: contain;
-  -webkit-overflow-scrolling: touch;
   padding-bottom: calc(6.5rem + env(safe-area-inset-bottom));
 }
 

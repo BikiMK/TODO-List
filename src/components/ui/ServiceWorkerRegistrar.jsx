@@ -31,6 +31,7 @@ export default function ServiceWorkerRegistrar() {
     navigator.serviceWorker
       .register("/sw.js")
       .then((registration) => {
+        registration.update().catch(() => {});
         if (registration.waiting) {
           setWaitingWorker(registration.waiting);
         }
@@ -51,7 +52,18 @@ export default function ServiceWorkerRegistrar() {
         // Service worker registration failed (e.g. insecure origin other than localhost)
       });
 
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        navigator.serviceWorker
+          .getRegistration("/sw.js")
+          .then((reg) => reg?.update().catch(() => {}))
+          .catch(() => {});
+      }
+    };
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+
     return () => {
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
       navigator.serviceWorker.removeEventListener(
         "controllerchange",
         handleControllerChange
@@ -62,7 +74,7 @@ export default function ServiceWorkerRegistrar() {
   if (!waitingWorker) return null;
 
   return (
-    <div className="fixed bottom-20 right-4 z-50 flex items-center gap-3 rounded-xl border border-indigo-500/30 bg-white px-4 py-2.5 text-xs shadow-lg dark:bg-[#1c2029] sm:bottom-5">
+    <div className="fixed bottom-36 right-4 z-50 flex items-center gap-3 rounded-xl border border-indigo-500/30 bg-white px-4 py-2.5 text-xs shadow-lg dark:bg-[#1c2029] sm:bottom-5">
       <span className="font-medium text-slate-800 dark:text-slate-100">
         A new version of FocusFlow is ready.
       </span>

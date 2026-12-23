@@ -1,4 +1,4 @@
-const CACHE_VERSION = "focusflow-shell-v2";
+const CACHE_VERSION = "focusflow-shell-v4";
 const APP_SHELL_URLS = [
   "/",
   "/login/",

@@ -13,17 +13,23 @@ import { db } from "@/lib/firebase";
  * beyond the 150-task startup cap are never dropped and completed historical
  * documents are never unnecessarily fetched.
  */
-export function useOverdueTasks(userId, todayKey, enabled = false) {
-  const scopeKey =
+export function useOverdueTasks(
+  userId,
+  todayKey,
+  enabled = false,
+  refreshSignal = 0
+) {
+  const baseScope =
     enabled && userId && todayKey && db ? `${userId}:${todayKey}` : null;
+  const scopeKey = baseScope ? `${baseScope}:${refreshSignal}` : null;
 
   const [state, setState] = useState({
-    scopeKey: null,
+    baseScope: null,
     items: [],
   });
 
   useEffect(() => {
-    if (!scopeKey || !userId || !todayKey || !db) {
+    if (!baseScope || !scopeKey || !userId || !todayKey || !db) {
       return;
     }
 
@@ -46,7 +52,7 @@ export function useOverdueTasks(userId, todayKey, enabled = false) {
           ...d.data(),
           _hasPendingWrites: d.metadata.hasPendingWrites,
         }));
-        setState({ scopeKey, items: docs });
+        setState({ baseScope, items: docs });
       },
       () => {
         // Non-blocking fallback: primary useTasks listener remains active
@@ -57,14 +63,14 @@ export function useOverdueTasks(userId, todayKey, enabled = false) {
       active = false;
       unsubscribe();
     };
-  }, [scopeKey, userId, todayKey]);
+  }, [baseScope, scopeKey, userId, todayKey]);
 
   const overdueTasks = useMemo(() => {
-    if (!scopeKey || state.scopeKey !== scopeKey) return [];
+    if (!baseScope || state.baseScope !== baseScope) return [];
     return state.items.filter(
       (t) => !t.deletedAt && !t.archivedAt && !t.completed
     );
-  }, [scopeKey, state]);
+  }, [baseScope, state]);
 
   return { overdueTasks };
 }

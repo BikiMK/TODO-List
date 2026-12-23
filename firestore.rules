@@ -52,6 +52,60 @@ service cloud.firestore {
         && data.dateKey.size() == 10;
     }
 
+    function isValidStudyPlan(data) {
+      return data.keys().hasAll(['name'])
+        && data.name is string
+        && data.name.size() > 0
+        && data.name.size() <= 120
+        && (!('description' in data) || data.description == null || (data.description is string && data.description.size() <= 500));
+    }
+
+    function isValidStudySubject(data) {
+      return data.keys().hasAll(['planId', 'name'])
+        && data.planId is string
+        && data.planId.size() > 0
+        && data.name is string
+        && data.name.size() > 0
+        && data.name.size() <= 100
+        && (!('metricsConfig' in data) || (data.metricsConfig is list && data.metricsConfig.size() <= 20));
+    }
+
+    function isValidStudyTopic(data) {
+      return data.keys().hasAll(['planId', 'subjectId', 'name', 'completed'])
+        && data.planId is string
+        && data.planId.size() > 0
+        && data.subjectId is string
+        && data.subjectId.size() > 0
+        && data.name is string
+        && data.name.size() > 0
+        && data.name.size() <= 150
+        && data.completed is bool
+        && (!('notes' in data) || data.notes == null || (data.notes is string && data.notes.size() <= 3000));
+    }
+
+    function isValidStudyBook(data) {
+      return data.keys().hasAll(['name', 'completed', 'archived'])
+        && data.name is string
+        && data.name.size() > 0
+        && data.name.size() <= 200
+        && data.completed is bool
+        && data.archived is bool
+        && (!('author' in data) || data.author == null || (data.author is string && data.author.size() <= 120))
+        && (!('notes' in data) || data.notes == null || (data.notes is string && data.notes.size() <= 3000));
+    }
+
+    function isValidStudyChapter(data) {
+      return data.keys().hasAll(['bookId', 'title', 'completed'])
+        && data.bookId is string
+        && data.bookId.size() > 0
+        && data.title is string
+        && data.title.size() > 0
+        && data.title.size() <= 200
+        && data.completed is bool
+        && (!('notes' in data) || data.notes == null || (data.notes is string && data.notes.size() <= 2000))
+        && (!('topics' in data) || (data.topics is list && data.topics.size() <= 100));
+    }
+
     match /users/{userId} {
       allow read, write: if false;
 
@@ -82,6 +136,31 @@ service cloud.firestore {
       match /dailyStats/{dateKey} {
         allow read, delete: if isOwner(userId);
         allow create, update: if isOwner(userId) && isValidDailyStats(request.resource.data, dateKey);
+      }
+
+      match /studyPlans/{planId} {
+        allow read, delete: if isOwner(userId);
+        allow create, update: if isOwner(userId) && isValidStudyPlan(request.resource.data);
+      }
+
+      match /studySubjects/{subjectId} {
+        allow read, delete: if isOwner(userId);
+        allow create, update: if isOwner(userId) && isValidStudySubject(request.resource.data);
+      }
+
+      match /studyTopics/{topicId} {
+        allow read, delete: if isOwner(userId);
+        allow create, update: if isOwner(userId) && isValidStudyTopic(request.resource.data);
+      }
+
+      match /studyBooks/{bookId} {
+        allow read, delete: if isOwner(userId);
+        allow create, update: if isOwner(userId) && isValidStudyBook(request.resource.data);
+      }
+
+      match /studyChapters/{chapterId} {
+        allow read, delete: if isOwner(userId);
+        allow create, update: if isOwner(userId) && isValidStudyChapter(request.resource.data);
       }
     }
 

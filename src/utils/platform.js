@@ -15,7 +15,9 @@ export function isAndroidDevice() {
     return false;
   }
   if (isDesktopWidgetEnvironment()) return false;
-  return /Android/i.test(navigator.userAgent || "");
+  if (/Android/i.test(navigator.userAgent || "")) return true;
+  if (/Android/i.test(navigator.userAgentData?.platform || "")) return true;
+  return false;
 }
 
 export function isStandalonePwa() {

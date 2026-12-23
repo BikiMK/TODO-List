@@ -12,6 +12,7 @@ import { useStudyGoals } from "@/hooks/useStudyGoals";
 import { useIsAndroid } from "@/hooks/useIsAndroid";
 import { useCurrentDateKey } from "@/hooks/useCurrentDateKey";
 import { useOverdueTasks } from "@/hooks/useOverdueTasks";
+import { usePullToRefresh } from "@/hooks/usePullToRefresh";
 import Sidebar from "./Sidebar";
 import TopBar from "./TopBar";
 import MobileBottomNav from "./MobileBottomNav";
@@ -165,7 +166,6 @@ export default function FocusFlowApp() {
   const [recentlyAddedTaskId, setRecentlyAddedTaskId] = useState(null);
   const [exitingTaskId, setExitingTaskId] = useState(null);
   const newTaskTimerRef = useRef(null);
-  const mainScrollRef = useRef(null);
 
   useEffect(() => {
     return () => {
@@ -187,15 +187,21 @@ export default function FocusFlowApp() {
   const handleSelectSection = useCallback(
     (nextSection) => {
       setActiveSection(nextSection);
-      if (isAndroid && mainScrollRef.current) {
-        mainScrollRef.current.scrollTop = 0;
+      if (isAndroid && typeof window !== "undefined") {
+        window.scrollTo({ top: 0, behavior: "auto" });
       }
     },
     [isAndroid]
   );
   const liveTodayKey = useCurrentDateKey(timezone);
+  const [pullRefreshNonce, setPullRefreshNonce] = useState(0);
   const tasksHook = useTasks(userId, setActionError, timezone);
-  const overdueHook = useOverdueTasks(userId, liveTodayKey, isAndroid);
+  const overdueHook = useOverdueTasks(
+    userId,
+    liveTodayKey,
+    isAndroid,
+    pullRefreshNonce
+  );
   const categoriesHook = useCategories(userId, setActionError);
   const subjectsHook = useSubjects(userId, setActionError);
   const studyGoalsHook = useStudyGoals(userId, setActionError);
@@ -319,6 +325,19 @@ export default function FocusFlowApp() {
     retrySubjects();
     retryStudyGoals();
   }, [retryTasks, retryCategories, retrySubjects, retryStudyGoals]);
+
+  const handlePullRefresh = useCallback(async () => {
+    retryAllConnections();
+    setPullRefreshNonce((prev) => prev + 1);
+    await new Promise((resolve) => setTimeout(resolve, 450));
+  }, [retryAllConnections]);
+
+  const { pullDistance, isRefreshing, threshold: pullRefreshThreshold } =
+    usePullToRefresh({
+      enabled: isAndroid && Boolean(user),
+      disabled: mobileMenuOpen || taskModalOpen || Boolean(confirmTarget),
+      onRefresh: handlePullRefresh,
+    });
 
   const counts = useMemo(() => {
     let todayPending = 0;
@@ -533,10 +552,40 @@ export default function FocusFlowApp() {
             onChangeTimezone={setTimezone}
           />
 
-          <main
-            ref={mainScrollRef}
-            className={`min-h-0 flex-1 ${isAndroid ? "android-main-scroll" : ""}`}
-          >
+          <main className={`min-h-0 flex-1 ${isAndroid ? "android-main-scroll" : ""}`}>
+            {isAndroid && (pullDistance > 0 || isRefreshing) && (
+              <div
+                aria-live="polite"
+                data-testid="android-ptr-indicator"
+                className="pointer-events-none fixed inset-x-0 top-16 z-30 flex justify-center transition-opacity duration-150 ease-out"
+                style={{
+                  opacity: isRefreshing
+                    ? 1
+                    : Math.min(1, pullDistance / Math.max(24, pullRefreshThreshold * 0.7)),
+                  transform: `translate3d(0, ${
+                    isRefreshing ? 8 : Math.min(36, Math.round(pullDistance * 0.45))
+                  }px, 0)`,
+                }}
+              >
+                <div className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-slate-200/90 bg-white/95 shadow-md backdrop-blur-sm dark:border-white/10 dark:bg-[#1a1829]/95">
+                  <RefreshCw
+                    className={`h-4 w-4 text-indigo-600 dark:text-indigo-400 ${
+                      isRefreshing ? "animate-spin" : ""
+                    }`}
+                    style={
+                      isRefreshing
+                        ? undefined
+                        : {
+                            transform: `rotate(${Math.min(180, Math.round((pullDistance / pullRefreshThreshold) * 180))}deg)`,
+                          }
+                    }
+                  />
+                  <span className="sr-only">
+                    {isRefreshing ? "Refreshing" : "Pull to refresh"}
+                  </span>
+                </div>
+              </div>
+            )}
             <div
               className={`mx-auto w-full max-w-6xl px-3 py-5 sm:px-6 ${
                 isAndroid ? "android-auth-enter" : "pb-24 md:pb-8"
@@ -634,6 +683,7 @@ export default function FocusFlowApp() {
               categories={categoriesHook.categories}
               subjects={subjectsHook.subjects}
               timezone={timezone}
+              refreshTrigger={pullRefreshNonce}
               onToggleComplete={tasksHook.toggleComplete}
               onEditTask={openEditTaskModal}
               onArchiveTask={tasksHook.archiveTask}
@@ -652,6 +702,7 @@ export default function FocusFlowApp() {
               categories={categoriesHook.categories}
               subjects={subjectsHook.subjects}
               timezone={timezone}
+              refreshTrigger={pullRefreshNonce}
             />
           ) : activeSection === "study" ? (
             subjectsHook.loading &&
